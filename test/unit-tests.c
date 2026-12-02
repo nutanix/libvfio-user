@@ -145,10 +145,11 @@ test_dma_map_mappable_without_fd(void **state UNUSED)
     assert_int_equal(0, ret);
 }
 
-static int check_fd_ptr(const uintmax_t value, const uintmax_t fd_val)
+static int check_fd_ptr(const CMockaValueData value,
+                        const CMockaValueData fd_val)
 {
-    int *fd_ptr = (int*)value;
-    int expected_fd = (int)fd_val;
+    int *fd_ptr = (int *)(uintptr_t)extract_uint_from_cmocka_value(value);
+    int expected_fd = (int)extract_int_from_cmocka_value(fd_val);
     return fd_ptr != NULL && *fd_ptr == expected_fd;
 }
 
@@ -169,7 +170,8 @@ test_dma_map_without_fd(void **state UNUSED)
     expect_uint_value(dma_controller_add_region, dma, (uintptr_t)vfu_ctx.dma);
     expect_uint_value(dma_controller_add_region, dma_addr, (uintptr_t)dma_map.addr);
     expect_uint_value(dma_controller_add_region, size, dma_map.size);
-    expect_check(dma_controller_add_region, fd, check_fd_ptr, -1);
+    expect_check_data(dma_controller_add_region, fd, check_fd_ptr,
+                      cast_int_to_cmocka_value(-1));
     expect_int_value(dma_controller_add_region, offset, dma_map.offset);
     expect_uint_value(dma_controller_add_region, prot, PROT_NONE);
     expect_uint_value(dma_controller_add_region, access_mode,
@@ -261,7 +263,8 @@ test_dma_map_return_value(void **state UNUSED)
     expect_uint_value(dma_controller_add_region, dma, (uintptr_t)vfu_ctx.dma);
     expect_uint_value(dma_controller_add_region, dma_addr, (uintptr_t) dma_map.addr);
     expect_uint_value(dma_controller_add_region, size, dma_map.size);
-    expect_check(dma_controller_add_region, fd, check_fd_ptr, -1);
+    expect_check_data(dma_controller_add_region, fd, check_fd_ptr,
+                      cast_int_to_cmocka_value(-1));
     expect_int_value(dma_controller_add_region, offset, dma_map.offset);
     expect_uint_value(dma_controller_add_region, prot, PROT_NONE);
     expect_uint_value(dma_controller_add_region, access_mode,
