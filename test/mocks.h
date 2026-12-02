@@ -50,7 +50,9 @@
  */
 typedef uintmax_t CMockaValueData;
 
+#define cast_int_to_cmocka_value(value)       ((uintmax_t)(value))
 #define cast_ptr_to_cmocka_value(value)       ((uintptr_t)(value))
+#define extract_int_from_cmocka_value(value)  ((intmax_t)(value))
 #define extract_uint_from_cmocka_value(value) (value)
 
 #define check_expected_int(parameter) \
@@ -68,6 +70,7 @@ typedef uintmax_t CMockaValueData;
 #define expect_uint_value(function, parameter, value) \
     expect_value(function, parameter, value)
 #else
+#define extract_int_from_cmocka_value(value)  ((value).int_val)
 #define extract_uint_from_cmocka_value(value) ((value).uint_val)
 #endif
 
