@@ -1961,11 +1961,6 @@ vfu_create_ctx(vfu_trans_t trans, const char *path, int flags, void *pvt,
         goto err_out;
     }
 
-    /*
-     * FIXME: Now we always allocate for migration region. Check if its better
-     * to separate migration region from standard regions in vfu_ctx.reg_info
-     * and move it into vfu_ctx.migration.
-     */
     vfu_ctx->nr_regions = VFU_PCI_DEV_NUM_REGIONS;
     vfu_ctx->reg_info = calloc(vfu_ctx->nr_regions, sizeof(*vfu_ctx->reg_info));
     if (vfu_ctx->reg_info == NULL) {

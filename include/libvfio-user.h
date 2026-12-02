@@ -278,11 +278,6 @@ typedef ssize_t (vfu_region_access_cb_t)(vfu_ctx_t *vfu_ctx, char *buf,
  * given callback.  However, the callback can still be invoked, even on a
  * mappable area, if the client chooses to call VFIO_USER_REGION_READ/WRITE.
  *
- * The following regions are special and are explained below:
- *  - VFU_PCI_DEV_CFG_REGION_IDX,
- *  - VFU_PCI_DEV_MIGR_REGION_IDX, and
- *  - VFU_GENERIC_DEV_MIGR_REG_IDX.
- *
  * Region VFU_PCI_DEV_CFG_REGION_IDX, corresponding to PCI config space, has
  * special handling:
  *
@@ -297,23 +292,6 @@ typedef ssize_t (vfu_region_access_cb_t)(vfu_ctx_t *vfu_ctx, char *buf,
  *  - otherwise, the callback is expected to handle the access
  *  - if VFU_REGION_FLAG_ALWAYS_CB flag is set, all accesses to the config
  *    space are forwarded to the callback
- *
- * Regions VFU_PCI_DEV_MIGR_REGION_IDX and VFU_GENERIC_DEV_MIGR_REG_IDX,
- * corresponding to the migration region, enable live migration support for
- * the device. The migration region must contain at the beginning the migration
- * registers (struct vfio_user_migration_info) and the remaining part of the
- * region can be arbitrarily used by the device implementation. The region
- * provided must have at least vfu_get_migr_register_area_size() bytes available
- * at the start of the region (this size is guaranteed to be page-aligned). If
- * mmap_areas is given, it must _not_ include this part of the region.
- *
- * libvfio-user offers two ways for the migration region to be used:
- *  1. natively: the device implementation must handle accesses to the
- *      migration registers and migration data via the region callbacks. The
- *      semantics of these registers are explained in <linux/vfio.h>.
- *  2. via the vfu_migration_callbacks_t callbacks: the device implementation
- *      registers a set of callbacks by calling vfu_setup_device_migration.
- *      The region's read/write callbacks are never called.
  *
  * @vfu_ctx: the libvfio-user context
  * @region_idx: region index
