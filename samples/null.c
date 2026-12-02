@@ -72,7 +72,10 @@ static void* null_drive(void *arg)
         return NULL;
     }
     printf("starting device emulation\n");
-    vfu_run_ctx(vfu_ctx);
+    ret = vfu_run_ctx(vfu_ctx);
+    if (ret < 0) {
+        fprintf(stderr, "fail to run device emulation: %m\n");
+    }
     return NULL;
 }
 
