@@ -75,7 +75,7 @@ MAX_DATA_XFER_SIZE = 4
 
 @transition_cb_t
 def migr_trans_cb(_ctx, state):
-    global current_state, path
+    global current_state
 
     if callbacks_errno != 0:
         set_real_errno(callbacks_errno)

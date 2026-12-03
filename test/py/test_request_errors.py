@@ -64,7 +64,6 @@ def setup_function(function):
 
 
 def teardown_function(function):
-    global ctx
     vfu_destroy_ctx(ctx)
 
 
@@ -145,7 +144,6 @@ def test_disconnected_socket(mock_quiesce, mock_reset):
     """Tests that calling vfu_run_ctx on a disconnected socket results in
     resetting the context and returning ENOTCONN."""
 
-    global ctx, client
     client.sock.close()
 
     vfu_run_ctx(ctx, errno.ENOTCONN)
@@ -161,7 +159,6 @@ def test_disconnected_socket_quiesce_busy(mock_quiesce):
     """Tests that calling vfu_run_ctx on a disconnected socket results in
     resetting the context which returns EBUSY."""
 
-    global ctx, client
     client.sock.close()
 
     vfu_run_ctx(ctx, errno.EBUSY)
@@ -189,8 +186,6 @@ def test_disconnected_socket_quiesce_busy(mock_quiesce):
 def test_reply_fail_quiesce_busy(mock_migr_trans_cb, mock_quiesce,
                                  mock_reset):
     """Tests failing to reply and the quiesce callback returning EBUSY."""
-
-    global ctx, client
 
     def migr_trans_cb_side_effect(ctx, state):
         client.sock.close()
