@@ -120,8 +120,6 @@ tran_pipe_recv(int fd, struct vfio_user_header *hdr, bool is_reply,
 {
     int ret;
 
-    /* FIXME if ret == -1 then fcntl can overwrite recv's errno */
-
     ret = tran_pipe_get_msg(hdr, sizeof(*hdr), fd);
     if (ret < 0) {
         return ret;
