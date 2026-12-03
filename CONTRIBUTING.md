@@ -24,11 +24,12 @@ Development is also discussed on Slack (see the project README).
 ## AI-assisted contributions
 
 AI tools may be used to help write code or documentation, but the submitter is
-fully responsible for the result. Before opening a PR you must read, understand,
-and verify every line of the change, run the checks above, and disclose in the
-PR description that AI assistance was used. Bulk or speculative
-machine-generated PRs that have not been reviewed and validated by a human are
-not acceptable. Maintainers may close contributions that do not meet this bar.
+fully responsible for the result. Before opening a PR you must read,
+understand, and verify every line of the change, run the checks above, disclose
+in the PR description that AI assistance was used and add an `Assisted-by` tag
+to the commit message. Bulk or speculative machine-generated PRs that have not
+been reviewed and validated by a human are not acceptable. Maintainers may
+close contributions that do not meet this bar.
 
 See [Developing with libvfio-user](docs/develop.md) and
 [Testing](docs/testing.md) for more details.
