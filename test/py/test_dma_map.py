@@ -49,14 +49,11 @@ def setup_function(function):
 
 
 def teardown_function(function):
-    global ctx, client
     client.disconnect(ctx)
     vfu_destroy_ctx(ctx)
 
 
 def test_dma_region_too_big():
-    global ctx, client
-
     payload = vfio_user_dma_map(argsz=len(vfio_user_dma_map()),
         flags=(VFIO_USER_F_DMA_REGION_READ |
                VFIO_USER_F_DMA_REGION_WRITE),
@@ -66,8 +63,6 @@ def test_dma_region_too_big():
 
 
 def test_dma_region_too_many():
-    global ctx, client
-
     for i in range(1, MAX_DMA_REGIONS + 2):
         payload = vfio_user_dma_map(argsz=len(vfio_user_dma_map()),
             flags=(VFIO_USER_F_DMA_REGION_READ |
@@ -89,8 +84,6 @@ def test_dma_map_busy(mock_dma_register, mock_quiesce):
     Checks that during a DMA map operation where the device is initially busy
     quiescing, and then eventually quiesces, the DMA map operation succeeds.
     """
-
-    global ctx, client
 
     payload = vfio_user_dma_map(argsz=len(vfio_user_dma_map()),
         flags=(VFIO_USER_F_DMA_REGION_READ |
@@ -139,8 +132,6 @@ def test_dma_map_reply_fail(mock_dma_register, mock_quiesce, mock_reset):
     """Tests mapping a DMA region where the quiesce callback returns 0 and
     replying fails."""
 
-    global ctx, client
-
     # The only chance we have to allow the message to be received but for the
     # reply to fail is in the DMA map callback, where the message has been
     # received but reply hasn't been sent yet.
@@ -185,8 +176,6 @@ def test_dma_map_busy_reply_fail(mock_dma_register, mock_quiesce, mock_reset):
     Tests mapping a DMA region where the quiesce callback returns EBUSY and
     replying fails.
     """
-
-    global ctx, client
 
     # Send a DMA map command.
     payload = vfio_user_dma_map(
