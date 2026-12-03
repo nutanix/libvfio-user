@@ -566,6 +566,7 @@ test_dma_controller_add_region_unaligned_offset(void **state UNUSED)
     dma_memory_region_t *r;
     int fd = -1;
 
+    assert(page_size > 0); /* keep coverity happy */
     assert_true(page_size > 0);
 
     fd = mkstemp(template);
