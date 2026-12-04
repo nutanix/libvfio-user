@@ -160,6 +160,16 @@ if get_option('client-server-test')
     )
 endif
 
+if get_option('vfio-user-proxy-test')
+    test(
+        'test-vfio-user-proxy',
+        find_program('test-vfio-user-proxy/test-vfio-user-proxy.sh'),
+        suite: 'functional',
+        timeout: 3600,
+        is_parallel: false,
+    )
+endif
+
 if opt_sanitizers == 'none' and meson.version().version_compare('>=0.56.0')
     test(
         'test-linkage.sh',

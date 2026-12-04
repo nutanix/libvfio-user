@@ -8,5 +8,7 @@ option('shadow-ioeventfd', type: 'boolean', value : false,
        description: 'enable shadow ioeventfd (experimental)')
 option('client-server-test', type: 'boolean', value : false,
        description: 'enable client-server test (flaky)')
+option('vfio-user-proxy-test', type: 'boolean', value : false,
+       description: 'enable vfio-user-proxy test (x86_64, needs podman machine)')
 option('debug-sgl', type: 'boolean', value : false,
        description: 'additional debugging for sgl maps')

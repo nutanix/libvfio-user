@@ -1,0 +1,41 @@
+# Build stage: compiles libvfio-user and the proxy. The compilers, source and
+# build files stay here; only the library and proxy are copied into "setup",
+# keeping the final image small (it's copied into the VM on every run).
+FROM registry.fedoraproject.org/fedora:45 AS build
+
+RUN dnf install -y gcc meson ninja-build pkgconf-pkg-config \
+        json-c-devel libcmocka-devel && \
+    dnf clean all
+
+COPY . /libvfio-user
+WORKDIR /libvfio-user
+
+RUN meson setup build --prefix=/usr && \
+    meson install -C build
+
+# Setup stage: the runtime tools and the nested machine. The slow steps (dnf,
+# podman machine init) come before the COPY --from=build lines, so changing
+# libvfio-user only reruns anything after the copies.
+FROM registry.fedoraproject.org/fedora:45 AS setup
+
+RUN dnf install -y json-c kmod pciutils util-linux openssh-clients \
+        podman podman-machine && \
+    dnf clean all
+
+# podman machine refuses to run as root, so the nested machine belongs to
+# an unprivileged user. `podman run --cap-add ...` gives it the capabilities
+# it needs for modprobe, /sys and the proxy.
+RUN useradd -m -u 1000 machine
+
+USER machine
+RUN podman machine init nested
+
+COPY --from=build /usr/lib64/libvfio-user.so* /usr/lib64/
+COPY --from=build /libvfio-user/build/samples/vfio-user-proxy /usr/bin/
+
+COPY --chmod=755 test/test-vfio-user-proxy/entrypoint.sh \
+                 /usr/local/bin/entrypoint.sh
+
+# The CMD params are passed to the entrypoint: DEVID IP PORT.
+# `podman run IMAGE <devid> <ip> <port>` replaces them.
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
