@@ -5,7 +5,10 @@
 # the nested VM appends " world" and sends it back. The test passes if the Host
 # receives "hello world" back.
 #
-# Usage: test/test-vfio-user-proxy/test-vfio-user-proxy.sh
+# Usage: test/test-vfio-user-proxy/test-vfio-user-proxy.sh [--keep]
+#
+# The machine and image are removed when the test exits. Pass --keep to keep
+# them, e.g. for debugging.
 #
 set -euo pipefail
 NAME=test-vfio-user-proxy-vm
@@ -18,10 +21,27 @@ NE2K_DEVID=10ec:8029
 IP=10.0.2.100
 PORT=1234
 
+KEEP=
+case ${1:-} in
+    -k|--keep) KEEP=1; shift ;;
+    '') ;;
+    *)
+        echo "usage: $0 [--keep]" >&2
+        exit 1
+        ;;
+esac
+
 # Make temp directory. It's in /var/tmp (on disk) rather than /tmp (RAM)
 # because it also holds the saved image, which is several GB.
 TEMP_DIR=$(mktemp -d --tmpdir=/var/tmp)
-trap 'rm -rf "$TEMP_DIR"' EXIT
+cleanup() {
+    rm -rf "$TEMP_DIR"
+    if [[ -z "$KEEP" ]]; then
+        podman machine rm -f "$NAME" 2>/dev/null || true
+        podman rmi "$IMAGE" 2>/dev/null || true
+    fi
+}
+trap cleanup EXIT
 mkdir "$TEMP_DIR/bin"
 
 # Script QEMU runs when the nested VM connects to $IP:$PORT over the

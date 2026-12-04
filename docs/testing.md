@@ -78,10 +78,10 @@ meson configure build -Dvfio-user-proxy-test=true
 meson test -C build test-vfio-user-proxy
 ```
 
-Remove the leftover machine and image with
+The machine and image are removed when the test exits. Pass `--keep` to keep
+them, e.g. for debugging:
 ```
-podman machine rm -f test-vfio-user-proxy-vm
-podman rmi localhost/test-vfio-user-proxy-vm:latest
+./test-vfio-user-proxy.sh --keep
 ```
 
 Debugging Test Errors
