@@ -1748,6 +1748,12 @@ vfu_realize_ctx(vfu_ctx_t *vfu_ctx)
 
     // Set type for region registers.
     for (i = 0; i < PCI_BARS_NR; i++) {
+        /* The upper half of a 64-bit BAR contains only address bits. */
+        if (i % 2 == 1 &&
+            (vfu_ctx->reg_info[i - 1].flags & VFU_REGION_FLAG_64_BITS)) {
+            continue;
+        }
+
         if (!(vfu_ctx->reg_info[i].flags & VFU_REGION_FLAG_MEM)) {
             vfu_ctx->pci.config_space->hdr.bars[i].io.region_type |= 0x1;
         }
