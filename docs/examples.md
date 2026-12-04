@@ -119,7 +119,7 @@ Test example:
 ```
 test/test-vfio-user-proxy/test-vfio-user-proxy.sh
 ```
-More info in [Testing](testing.md#vfio-user-proxy-end-to-end-test).
+More info in [Testing](testing.md#vfio-user-proxy-test).
 
 shadow_ioeventfd_server
 -----------------------
