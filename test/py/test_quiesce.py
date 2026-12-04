@@ -46,7 +46,6 @@ def setup_function(function):
 
 
 def teardown_function(function):
-    global ctx
     vfu_destroy_ctx(ctx)
 
 
@@ -57,7 +56,6 @@ def test_device_quiesced_no_quiesce_requested(mock_quiesce):
     no pending quiesce operation.
     """
 
-    global ctx
     ret = vfu_device_quiesced(ctx, 0)
     assert ret == -1
     assert c.get_errno() == errno.EINVAL
@@ -70,8 +68,6 @@ def test_device_quiesce_error(mock_quiesce):
     Checks that if the device quiesce callback fails then the operation
     that requested it also fails with the same error.
     """
-
-    global ctx, client
 
     payload = vfio_user_dma_map(argsz=len(vfio_user_dma_map()),
         flags=(VFIO_USER_F_DMA_REGION_READ |
@@ -87,8 +83,6 @@ def test_device_quiesce_error_after_busy(mock_quiesce, mock_dma_register):
     """
     Checks that the device fails to quiesce after it was busy quiescing.
     """
-
-    global ctx, client
 
     payload = vfio_user_dma_map(argsz=len(vfio_user_dma_map()),
         flags=(VFIO_USER_F_DMA_REGION_READ |
@@ -147,8 +141,6 @@ def _unmap_dma_region(ctx, sock, busy=False):
 def test_allowed_funcs_in_quiesced_dma_register(mock_quiesce,
                                                 mock_dma_register):
 
-    global ctx, client
-
     # FIXME assert quiesce callback is called
     _map_dma_region(ctx, client.sock)
     # FIXME it's difficult to check that mock_dma_register has been called with
@@ -165,7 +157,6 @@ def test_allowed_funcs_in_quiesced_dma_register(mock_quiesce,
 def test_allowed_funcs_in_quiesced_dma_unregister(mock_quiesce,
                                                   mock_dma_unregister):
 
-    global ctx, client
     _map_dma_region(ctx, client.sock)
     _unmap_dma_region(ctx, client.sock)
     mock_dma_unregister.assert_called_once_with(ctx, mock.ANY)
@@ -176,7 +167,6 @@ def test_allowed_funcs_in_quiesced_dma_unregister(mock_quiesce,
 def test_allowed_funcs_in_quiesced_dma_register_busy(mock_quiesce,
                                                      mock_dma_register):
 
-    global ctx, client
     _map_dma_region(ctx, client.sock, errno.EBUSY)
     ret = vfu_device_quiesced(ctx, 0)
     assert ret == 0
@@ -188,7 +178,6 @@ def test_allowed_funcs_in_quiesced_dma_register_busy(mock_quiesce,
 def test_allowed_funcs_in_quiesced_dma_unregister_busy(mock_quiesce,
                                                        mock_dma_unregister):
 
-    global ctx, client
     _map_dma_region(ctx, client.sock)
     mock_quiesce.side_effect = fail_with_errno(errno.EBUSY)
     _unmap_dma_region(ctx, client.sock, busy=True)
@@ -202,7 +191,6 @@ def test_allowed_funcs_in_quiesced_dma_unregister_busy(mock_quiesce,
 def test_allowed_funcs_in_quiesced_migration(mock_quiesce,
                                             mock_trans):
 
-    global ctx, client
     _map_dma_region(ctx, client.sock)
     transition_to_state(ctx, client.sock, VFIO_USER_DEVICE_STATE_STOP)
     mock_trans.assert_called_once_with(ctx, VFU_MIGR_STATE_STOP)
@@ -213,7 +201,6 @@ def test_allowed_funcs_in_quiesced_migration(mock_quiesce,
 def test_allowed_funcs_in_quiesced_migration_busy(mock_quiesce,
                                                  mock_trans):
 
-    global ctx, client
     _map_dma_region(ctx, client.sock)
     mock_quiesce.side_effect = fail_with_errno(errno.EBUSY)
     transition_to_state(ctx, client.sock, VFIO_USER_DEVICE_STATE_STOP,
@@ -226,7 +213,6 @@ def test_allowed_funcs_in_quiesced_migration_busy(mock_quiesce,
 @patch('libvfio_user.reset_cb', side_effect=_side_effect)
 @patch('libvfio_user.quiesce_cb')
 def test_allowed_funcs_in_quiesced_reset(mock_quiesce, mock_reset):
-    global ctx, client
     _map_dma_region(ctx, client.sock)
     msg(ctx, client.sock, VFIO_USER_DEVICE_RESET)
     mock_reset.assert_called_once_with(ctx, VFU_RESET_DEVICE)
@@ -235,7 +221,6 @@ def test_allowed_funcs_in_quiesced_reset(mock_quiesce, mock_reset):
 @patch('libvfio_user.reset_cb', side_effect=_side_effect)
 @patch('libvfio_user.quiesce_cb')
 def test_allowed_funcs_in_quiesced_reset_busy(mock_quiesce, mock_reset):
-    global ctx, client
     _map_dma_region(ctx, client.sock)
     mock_quiesce.side_effect = fail_with_errno(errno.EBUSY)
     msg(ctx, client.sock, VFIO_USER_DEVICE_RESET, rsp=False,
@@ -250,8 +235,6 @@ def test_allowed_funcs_in_quiesced_reset_busy(mock_quiesce, mock_reset):
 def test_flr(mock_quiesce, mock_reset):
     """Test that an FLR reset callback is still able to call functions not
     allowed in quiescent state."""
-
-    global ctx, client
 
     _map_dma_region(ctx, client.sock)
 

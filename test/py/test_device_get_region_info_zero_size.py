@@ -50,8 +50,6 @@ def test_device_get_region_info_setup():
 def test_device_get_region_info_zero_sized_region():
     """Tests that a zero-sized region has no caps."""
 
-    global client
-
     payload = vfio_region_info(argsz=argsz, flags=0,
                                index=VFU_PCI_DEV_BAR1_REGION_IDX, cap_offset=0,
                                size=0, offset=0)

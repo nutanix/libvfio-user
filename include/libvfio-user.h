@@ -819,11 +819,6 @@ typedef enum {
     VFU_PCI_TYPE_EXPRESS
 } vfu_pci_type_t;
 
-enum {
-    VFU_GENERIC_DEV_MIGR_REGION_IDX,
-    VFU_GENERIC_DEV_NUM_REGIONS
-};
-
 /**
  * Initialize the context for a PCI device. This function must be called only
  * once per libvfio-user context.

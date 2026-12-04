@@ -51,7 +51,6 @@ def teardown_function(function):
 
 
 def setup_pci_dev(config_space=True):
-    global ctx
     ret = vfu_pci_init(ctx, pci_type=VFU_PCI_TYPE_CONVENTIONAL)
     assert ret == 0
     if config_space:

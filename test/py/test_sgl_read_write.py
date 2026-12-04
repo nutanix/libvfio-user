@@ -160,7 +160,6 @@ def flags(request):
 
 
 def teardown_function(function):
-    global ctx, client, dma_handler
     dma_handler.shutdown()
     client.disconnect(ctx)
     vfu_destroy_ctx(ctx)
