@@ -81,7 +81,8 @@
 #include "private.h"
 #include "btree.h"
 
-#define iov_end(iov) ((iov)->iov_base + (iov)->iov_len)
+#define iov_end(iov) \
+    ((void *)((uintptr_t)(iov)->iov_base + (iov)->iov_len))
 
 struct vfu_ctx;
 
@@ -216,7 +217,7 @@ _dma_mark_dirty(const dma_controller_t *dma, const dma_memory_region_t *region,
 }
 
 static inline int
-dma_init_sg(const dma_controller_t *dma, dma_sg_t *sg, vfu_dma_addr_t dma_addr,
+dma_init_sg(const dma_controller_t *dma, dma_sg_t *sg, uintptr_t dma_addr,
             uint64_t len, int prot, const dma_memory_region_t *region)
 {
     if ((prot & PROT_WRITE) && !(region->info.prot & PROT_WRITE)) {
@@ -226,7 +227,7 @@ dma_init_sg(const dma_controller_t *dma, dma_sg_t *sg, vfu_dma_addr_t dma_addr,
 
     sg->dma_addr = region->info.iova.iov_base;
     sg->region = region;
-    sg->offset = dma_addr - region->info.iova.iov_base;
+    sg->offset = dma_addr - (uintptr_t)region->info.iova.iov_base;
     sg->length = len;
     sg->writeable = prot & PROT_WRITE;
 
@@ -266,13 +267,20 @@ dma_addr_to_sgl(const dma_controller_t *dma,
      * DMA region representing RAM in the client. It has been measured to
      * provide up to 10% CPU performance gain for a CPU-bound SPDK nvme
      * workload at 512b block size.
+     *
+     * Use integer arithmetic: the IOVA may be zero.
      */
     if (likely(thread_generation == dma_generation &&
                region_hint != NULL &&
                max_nr_sgs > 0 && len > 0 &&
-               dma_addr >= region_hint->info.iova.iov_base &&
-               dma_addr + len <= iov_end(&region_hint->info.iova))) {
-        ret = dma_init_sg(dma, sgl, dma_addr, len, prot, region_hint);
+               (uintptr_t)dma_addr >=
+                   (uintptr_t)region_hint->info.iova.iov_base &&
+               (uintptr_t)dma_addr <
+                   (uintptr_t)iov_end(&region_hint->info.iova) &&
+               len <= (uintptr_t)iov_end(&region_hint->info.iova) -
+                          (uintptr_t)dma_addr)) {
+        ret = dma_init_sg(dma, sgl, (uintptr_t)dma_addr, len, prot,
+                          region_hint);
         if (ret < 0) {
             return ret;
         }
