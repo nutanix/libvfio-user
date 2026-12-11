@@ -62,6 +62,42 @@ def test_dma_region_too_big():
     msg(ctx, client.sock, VFIO_USER_DMA_MAP, payload, expect=errno.ENOSPC)
 
 
+def test_dma_region_overflow():
+    """
+    Checks that a DMA region whose end address wraps around is refused.
+    """
+
+    payload = vfio_user_dma_map(argsz=len(vfio_user_dma_map()),
+        flags=(VFIO_USER_F_DMA_REGION_READ |
+               VFIO_USER_F_DMA_REGION_WRITE),
+        offset=0, addr=UINT64_MAX - PAGE_SIZE + 1, size=2 * PAGE_SIZE)
+
+    msg(ctx, client.sock, VFIO_USER_DMA_MAP, payload, expect=errno.EINVAL)
+
+
+def test_dma_region_at_zero():
+    """
+    Checks that a region at address zero resolves via vfu_addr_to_sgl()
+    without pointer arithmetic, on both the lookup and cached fast paths.
+    """
+
+    payload = vfio_user_dma_map(argsz=len(vfio_user_dma_map()),
+        flags=(VFIO_USER_F_DMA_REGION_READ |
+               VFIO_USER_F_DMA_REGION_WRITE),
+        offset=0, addr=0, size=PAGE_SIZE)
+
+    msg(ctx, client.sock, VFIO_USER_DMA_MAP, payload)
+
+    for _ in range(2):
+        count, sgs = vfu_addr_to_sgl(ctx, 0, PAGE_SIZE)
+        assert count == 1
+        assert len(sgs) == 1
+        sg = sgs[0]
+        # ctypes represents a NULL c_void_p as None.
+        assert sg.dma_addr is None and sg.length == PAGE_SIZE \
+            and sg.offset == 0
+
+
 def test_dma_region_too_many():
     for i in range(1, MAX_DMA_REGIONS + 2):
         payload = vfio_user_dma_map(argsz=len(vfio_user_dma_map()),

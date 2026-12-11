@@ -300,14 +300,24 @@ MOCK_DEFINE(dma_controller_add_region)(dma_controller_t *dma,
     dma_memory_region_t *existing = NULL;
     dma_memory_region_t *region = NULL;
     btree_iter_t iter;
+    uintptr_t addr = (uintptr_t)dma_addr;
     int page_size = 0;
     char rstr[1024];
     int ret = 0;
 
     assert(dma != NULL);
 
+    /* The IOVA must not wrap around; a saturating add detects overflow. */
+    if (satadd_u64(addr, size) > addr + size) {
+        vfu_log(dma->vfu_ctx, LOG_ERR,
+                "DMA region address %p size %#llx overflows", dma_addr,
+                (ull_t)size);
+        return ERROR_PTR(EINVAL);
+    }
+
     snprintf(rstr, sizeof(rstr), "[%p, %p) fd=%d offset=%#llx prot=%#x",
-             dma_addr, dma_addr + size, *fd, (ull_t)offset, prot);
+             dma_addr, (void *)(addr + size), *fd,
+             (ull_t)offset, prot);
 
     if (size > dma->max_size) {
         vfu_log(dma->vfu_ctx, LOG_ERR, "DMA region size %llu > max %zu",
@@ -342,10 +352,13 @@ MOCK_DEFINE(dma_controller_add_region)(dma_controller_t *dma,
         }
 
         /* Check for overlap, i.e. start of one region is within another. */
-        if ((dma_addr >= existing->info.iova.iov_base &&
-             dma_addr < iov_end(&existing->info.iova)) ||
-            (existing->info.iova.iov_base >= dma_addr &&
-             existing->info.iova.iov_base < dma_addr + size)) {
+        uintptr_t new_start = (uintptr_t)dma_addr;
+        uintptr_t new_end = new_start + size;
+        uintptr_t existing_start = (uintptr_t)existing->info.iova.iov_base;
+        uintptr_t existing_end = (uintptr_t)iov_end(&existing->info.iova);
+
+        if ((new_start >= existing_start && new_start < existing_end) ||
+            (existing_start >= new_start && existing_start < new_end)) {
             vfu_log(dma->vfu_ctx, LOG_INFO, "new DMA region %s overlaps with "
                     "DMA region [%p, %p)", rstr, existing->info.iova.iov_base,
                     iov_end(&existing->info.iova));
@@ -444,23 +457,24 @@ _dma_addr_sg_split(const dma_controller_t *dma,
 {
     dma_memory_region_t *region;
     btree_iter_t iter;
+    /* The IOVA may be zero, so use integer arithmetic. */
+    uintptr_t addr = (uintptr_t)dma_addr;
     int cnt = 0, ret;
 
-    for (btree_iter_init((btree_t *)&dma->regions, (uintptr_t)dma_addr, &iter);
+    for (btree_iter_init((btree_t *)&dma->regions, addr, &iter);
          len > 0 && (region = btree_iter_get(&iter, NULL)) != NULL;
          btree_iter_next(&iter)) {
-        vfu_dma_addr_t region_start = region->info.iova.iov_base;
-        vfu_dma_addr_t region_end = iov_end(&region->info.iova);
+        uintptr_t region_start = (uintptr_t)region->info.iova.iov_base;
+        uintptr_t region_end = (uintptr_t)iov_end(&region->info.iova);
 
-        if (dma_addr < region_start || dma_addr >= region_end) {
+        if (addr < region_start || addr >= region_end) {
             return ERROR_INT(ENOENT);
         }
 
-        size_t region_len = MIN((uint64_t)(region_end - dma_addr), len);
+        size_t region_len = MIN((uint64_t)(region_end - addr), len);
 
         if (cnt < max_nr_sgs) {
-            ret =
-                dma_init_sg(dma, &sg[cnt], dma_addr, region_len, prot, region);
+            ret = dma_init_sg(dma, &sg[cnt], addr, region_len, prot, region);
             if (ret < 0) {
                 return ret;
             }
@@ -468,7 +482,7 @@ _dma_addr_sg_split(const dma_controller_t *dma,
 
         cnt++;
 
-        dma_addr += region_len;
+        addr += region_len;
         len -= region_len;
     }
 
