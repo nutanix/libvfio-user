@@ -46,6 +46,10 @@ def setup_function(function):
     ret = vfu_pci_init(ctx)
     assert ret == 0
 
+    ret = vfu_setup_region(ctx, index=VFU_PCI_DEV_BAR0_REGION_IDX, size=0x1000,
+                           flags=VFU_REGION_FLAG_RW)
+    assert ret == 0
+
     ret = vfu_setup_device_nr_irqs(ctx, VFU_DEV_MSIX_IRQ, 2048)
     assert ret == 0
 
@@ -136,6 +140,22 @@ def test_bad_request_closes_fds():
 
     os.close(fd1)
     os.close(fd2)
+
+
+@patch('libvfio_user.pci_region_cb', return_value=0)
+def test_failed_region_read_has_no_payload(mock_pci_region_cb):
+    """Tests that an error reply does not carry the buffer that the handler
+    allocated before the region access failed."""
+
+    # struct vfio_user_region_access
+    payload = struct.pack("QII", 0, VFU_PCI_DEV_BAR0_REGION_IDX, 8)
+
+    # The callback reads 0 of the 8 bytes, so the read fails with EINVAL.
+    result = msg(ctx, client.sock, VFIO_USER_REGION_READ, payload,
+                 expect=errno.EINVAL)
+
+    mock_pci_region_cb.assert_called_once()
+    assert len(result) == 0
 
 
 @patch('libvfio_user.reset_cb')
