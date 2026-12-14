@@ -497,7 +497,7 @@ pci_cap_access(vfu_ctx_t *vfu_ctx, char *buf, size_t count, loff_t offset,
 
     assert(cap != NULL);
     assert((size_t)offset >= cap->off);
-    assert(count <= cap->size);
+    assert((size_t)offset + count <= cap->off + cap->size);
 
     if (is_write && (cap->flags & VFU_CAP_FLAG_READONLY)) {
         vfu_log(vfu_ctx, LOG_ERR, "write of %zu bytes to read-only capability "
