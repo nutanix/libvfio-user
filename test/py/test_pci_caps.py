@@ -548,6 +548,95 @@ def test_pci_cap_write_msix_past_end(mock_pci_region_cb):
     assert payload == b'\x00\x00'
 
 
+def add_msi_msix_caps():
+    vfu_pci_add_capability(ctx, pos=0, flags=0,
+                           data=struct.pack("ccHIIIII",
+                                            to_byte(PCI_CAP_ID_MSI),
+                                            b'\0', 0, 0, 0, 0, 0, 0))
+    vfu_pci_add_capability(ctx, pos=0, flags=0,
+                           data=struct.pack("ccHII",
+                                            to_byte(PCI_CAP_ID_MSIX),
+                                            b'\0', 0, 0, 0))
+
+
+def enable_msi_msix(client):
+    """
+    Sets MSI Enable, MSI-X Enable and the MSI-X Function Mask, and returns the
+    offsets of the MSI and MSI-X Message Control registers.
+    """
+    msi = vfu_pci_find_capability(ctx, False, PCI_CAP_ID_MSI) + PCI_MSI_FLAGS
+    msix = (vfu_pci_find_capability(ctx, False, PCI_CAP_ID_MSIX) +
+            PCI_MSIX_FLAGS)
+
+    for offset, flags in ((msi, PCI_MSI_FLAGS_ENABLE),
+                          (msix, PCI_MSIX_FLAGS_MASKALL |
+                           PCI_MSIX_FLAGS_ENABLE)):
+        data = to_bytes_le(flags, 2)
+        write_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
+                     offset=offset, count=len(data), data=data)
+        payload = read_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
+                              offset=offset, count=2)
+        assert payload == data
+
+    return msi, msix
+
+
+def assert_msi_msix_disabled(client, msi, msix):
+    for offset in (msi, msix):
+        payload = read_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
+                              offset=offset, count=2)
+        assert payload == b'\x00\x00'
+
+
+@patch("libvfio_user.reset_cb", return_value=0)
+@patch('libvfio_user.quiesce_cb')
+def test_device_reset_clears_msi_msix_control(mock_quiesce, mock_reset):
+    """
+    Tests that a device reset clears MSI Enable, MSI-X Enable and the MSI-X
+    Function Mask, which are 0 after reset.
+    """
+    setup_pci_dev()
+    add_msi_msix_caps()
+
+    ret = vfu_realize_ctx(ctx)
+    assert ret == 0
+    client = connect_client(ctx)
+
+    msi, msix = enable_msi_msix(client)
+
+    msg(ctx, client.sock, VFIO_USER_DEVICE_RESET)
+    mock_reset.assert_called_once_with(ctx, VFU_RESET_DEVICE)
+
+    assert_msi_msix_disabled(client, msi, msix)
+
+
+@patch("libvfio_user.reset_cb", return_value=0)
+@patch('libvfio_user.quiesce_cb')
+def test_flr_clears_msi_msix_control(mock_quiesce, mock_reset):
+    """
+    Tests that a function level reset clears MSI Enable, MSI-X Enable and the
+    MSI-X Function Mask, which are 0 after reset.
+    """
+    setup_pci_dev()
+    setup_flrc(ctx)
+    add_msi_msix_caps()
+
+    ret = vfu_realize_ctx(ctx)
+    assert ret == 0
+    client = connect_client(ctx)
+
+    msi, msix = enable_msi_msix(client)
+
+    # iflr
+    offset = PCI_STD_HEADER_SIZEOF + 8
+    data = b'\x00\x80'
+    write_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX, offset=offset,
+                 count=len(data), data=data)
+    mock_reset.assert_called_once_with(ctx, VFU_RESET_PCI_FLR)
+
+    assert_msi_msix_disabled(client, msi, msix)
+
+
 def test_pci_cap_write_pxdc2():
 
     setup_pci_dev()

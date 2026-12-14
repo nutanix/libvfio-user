@@ -918,6 +918,8 @@ device_reset(vfu_ctx_t *vfu_ctx, vfu_reset_type_t reason)
         return ret;
     }
 
+    pci_caps_reset(vfu_ctx);
+
     return 0;
 }
 

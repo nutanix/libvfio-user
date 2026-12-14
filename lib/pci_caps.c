@@ -332,8 +332,14 @@ handle_px_pxdc_write(vfu_ctx_t *vfu_ctx, struct pxcap *px,
             return ERROR_INT(EINVAL);
         }
         if (vfu_ctx->reset != NULL) {
+            int ret;
+
             vfu_log(vfu_ctx, LOG_DEBUG, "initiate function level reset");
-	    return call_reset_cb(vfu_ctx, VFU_RESET_PCI_FLR);
+            ret = call_reset_cb(vfu_ctx, VFU_RESET_PCI_FLR);
+            if (ret == 0) {
+                pci_caps_reset(vfu_ctx);
+            }
+            return ret;
         } else {
             vfu_log(vfu_ctx, LOG_ERR, "FLR callback is not implemented");
         }
@@ -487,6 +493,32 @@ cap_find_by_offset(vfu_ctx_t *vfu_ctx, loff_t offset, size_t count)
         }
     }
     return NULL;
+}
+
+void
+pci_caps_reset(vfu_ctx_t *vfu_ctx)
+{
+    size_t i;
+
+    for (i = 0; i < vfu_ctx->pci.nr_caps; i++) {
+        struct pci_cap *cap = &vfu_ctx->pci.caps[i];
+
+        /* The library doesn't manage the state of these capabilities. */
+        if (cap->flags & (VFU_CAP_FLAG_CALLBACK | VFU_CAP_FLAG_READONLY)) {
+            continue;
+        }
+
+        if (cap->id == PCI_CAP_ID_MSI) {
+            struct msicap *msi = cap_data(vfu_ctx, cap);
+
+            msi->mc.msie = 0;
+        } else if (cap->id == PCI_CAP_ID_MSIX) {
+            struct msixcap *msix = cap_data(vfu_ctx, cap);
+
+            msix->mxc.fm = 0;
+            msix->mxc.mxe = 0;
+        }
+    }
 }
 
 ssize_t

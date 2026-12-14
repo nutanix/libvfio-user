@@ -72,6 +72,13 @@ ssize_t
 pci_cap_access(vfu_ctx_t *ctx, char *buf, size_t count, loff_t offset,
                bool is_write);
 
+/*
+ * Return the control bits of the capabilities we manage to their state after
+ * reset: MSI Enable, MSI-X Enable and the MSI-X Function Mask are cleared.
+ */
+void
+pci_caps_reset(vfu_ctx_t *ctx);
+
 bool
 access_is_pci_cap_exp(const vfu_ctx_t *vfu_ctx, size_t region_index,
                       uint64_t offset);
