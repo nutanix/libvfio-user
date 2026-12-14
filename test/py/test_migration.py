@@ -562,6 +562,39 @@ def test_device_feature_bad_argsz_set():
         + bytes(payload), expect=errno.EINVAL)
 
 
+def test_device_feature_short_set():
+    """
+    A SET request that ends before the data its feature needs is rejected.
+    """
+    for flags, data_size in (
+        (VFIO_DEVICE_FEATURE_MIG_DEVICE_STATE,
+         len(vfio_user_device_feature_mig_state())),
+        (VFIO_DEVICE_FEATURE_DMA_LOGGING_START,
+         len(vfio_user_device_feature_dma_logging_control()))):
+        feature = vfio_user_device_feature(
+            argsz=len(vfio_user_device_feature()) + data_size,
+            flags=VFIO_DEVICE_FEATURE_SET | flags
+        )
+        for size in (0, data_size - 1):
+            msg(ctx, client.sock, VFIO_USER_DEVICE_FEATURE,
+                bytes(feature) + bytes(size), expect=errno.EINVAL)
+
+
+def test_device_feature_short_get_dma():
+    """
+    A dirty page report request that ends before the report header is
+    rejected.
+    """
+    report_size = len(vfio_user_device_feature_dma_logging_report())
+    feature = vfio_user_device_feature(
+        argsz=len(vfio_user_device_feature()) + report_size + 8,
+        flags=VFIO_DEVICE_FEATURE_DMA_LOGGING_REPORT | VFIO_DEVICE_FEATURE_GET
+    )
+    for size in (0, report_size - 1):
+        msg(ctx, client.sock, VFIO_USER_DEVICE_FEATURE,
+            bytes(feature) + bytes(size), expect=errno.EINVAL)
+
+
 def test_device_feature_probe():
     payload = vfio_user_device_feature(
         argsz=len(vfio_user_device_feature()),

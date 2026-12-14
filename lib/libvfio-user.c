@@ -1054,6 +1054,12 @@ handle_dma_device_feature_get(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg,
 
     dma_controller_t *dma = vfu_ctx->dma;
 
+    if (msg->in.iov.iov_len < header_size) {
+        vfu_log(vfu_ctx, LOG_ERR, "message too short (%zu)",
+                msg->in.iov.iov_len);
+        return ERROR_INT(EINVAL);
+    }
+
     if (dma == NULL) {
         vfu_log(vfu_ctx, LOG_ERR, "DMA not enabled for DMA device feature");
         return ERROR_INT(EINVAL);
@@ -1115,6 +1121,23 @@ handle_dma_device_feature_set(vfu_ctx_t *vfu_ctx, uint32_t feature,
     return 0;
 }
 
+/*
+ * Returns the size of the data that must follow struct vfio_user_device_feature
+ * in a SET request for the given feature.
+ */
+static size_t
+device_feature_set_data_size(uint32_t feature)
+{
+    switch (feature) {
+        case VFIO_DEVICE_FEATURE_MIG_DEVICE_STATE:
+            return sizeof(struct vfio_user_device_feature_mig_state);
+        case VFIO_DEVICE_FEATURE_DMA_LOGGING_START:
+            return sizeof(struct vfio_user_device_feature_dma_logging_control);
+        default:
+            return 0;
+    }
+}
+
 static int
 handle_device_feature(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg)
 {
@@ -1157,6 +1180,13 @@ handle_device_feature(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg)
         }
 
         case VFIO_DEVICE_FEATURE_SET: {
+            if (msg->in.iov.iov_len < sizeof(*req) +
+                                      device_feature_set_data_size(feature)) {
+                vfu_log(vfu_ctx, LOG_ERR, "message too short (%zu)",
+                        msg->in.iov.iov_len);
+                return ERROR_INT(EINVAL);
+            }
+
             msg->out.iov.iov_len = msg->in.iov.iov_len;
 
             if (req->argsz < msg->out.iov.iov_len) {
