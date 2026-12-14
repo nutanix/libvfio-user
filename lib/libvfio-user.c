@@ -984,7 +984,6 @@ handle_migration_device_feature_get(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg,
         + sizeof(struct vfio_user_device_feature_migration);
 
     if (req->argsz < msg->out.iov.iov_len) {
-        iov_free(&msg->out.iov);
         return ERROR_INT(EINVAL);
     }
 
@@ -1068,7 +1067,6 @@ handle_dma_device_feature_get(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg,
     msg->out.iov.iov_len = header_size + bitmap_size;
 
     if (req->argsz < msg->out.iov.iov_len) {
-        iov_free(&msg->out.iov);
         return ERROR_INT(EINVAL);
     }
 
@@ -1092,10 +1090,6 @@ handle_dma_device_feature_get(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg,
                                             rep->page_size,
                                             bitmap_size,
                                             bitmap);
-
-    if (ret < 0) {
-        iov_free(&msg->out.iov);
-    }
 
     return ret;
 }
@@ -1168,7 +1162,6 @@ handle_device_feature(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg)
             if (req->argsz < msg->out.iov.iov_len) {
                 vfu_log(vfu_ctx, LOG_ERR, "bad argsz (%d<%ld)", req->argsz,
                         msg->out.iov.iov_len);
-                iov_free(&msg->out.iov);
                 return ERROR_INT(EINVAL);
             }
 
@@ -1211,7 +1204,6 @@ handle_device_feature(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg)
             if (req->argsz < msg->out.iov.iov_len) {
                 vfu_log(vfu_ctx, LOG_ERR, "bad argsz (%d<%ld)", req->argsz,
                         msg->out.iov.iov_len);
-                iov_free(&msg->out.iov);
                 return ERROR_INT(EINVAL);
             }
 
@@ -1409,8 +1401,18 @@ handle_request(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg)
     }
 
     if (ret < 0) {
+        int saved_errno = errno;
+
         vfu_log(vfu_ctx, LOG_ERR, "msg%#hx: cmd %d failed: %m",
                 msg->hdr.msg_id, msg->hdr.cmd);
+
+        /*
+         * An error reply carries no payload. A handler can fail after setting
+         * up msg->out.iov (or after setting iov_len but before its allocation
+         * succeeded), so drop whatever is there.
+         */
+        iov_free(&msg->out.iov);
+        errno = saved_errno;
     }
 
     return do_reply(vfu_ctx, msg, ret == 0 ? 0 : errno);
