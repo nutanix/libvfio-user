@@ -337,7 +337,7 @@ handle_px_pxdc_write(vfu_ctx_t *vfu_ctx, struct pxcap *px,
             vfu_log(vfu_ctx, LOG_DEBUG, "initiate function level reset");
             ret = call_reset_cb(vfu_ctx, VFU_RESET_PCI_FLR);
             if (ret == 0) {
-                pci_caps_reset(vfu_ctx);
+                reset_msi_msix(vfu_ctx);
             }
             return ret;
         } else {
@@ -496,7 +496,7 @@ cap_find_by_offset(vfu_ctx_t *vfu_ctx, loff_t offset, size_t count)
 }
 
 void
-pci_caps_reset(vfu_ctx_t *vfu_ctx)
+reset_msi_msix(vfu_ctx_t *vfu_ctx)
 {
     size_t i;
 
@@ -511,7 +511,20 @@ pci_caps_reset(vfu_ctx_t *vfu_ctx)
         if (cap->id == PCI_CAP_ID_MSI) {
             struct msicap *msi = cap_data(vfu_ctx, cap);
 
+            /*
+             * Leave the read-only fields (MMC, 64-bit, per-vector masking)
+             * and the pending bits, which belong to the device, alone.
+             */
             msi->mc.msie = 0;
+            msi->mc.mme = 0;
+            msi->ma.addr = 0;
+            if (msi->mc.c64) {
+                msi->mua = 0;
+            }
+            msi->md = 0;
+            if (msi->mc.pvm) {
+                msi->mmask = 0;
+            }
         } else if (cap->id == PCI_CAP_ID_MSIX) {
             struct msixcap *msix = cap_data(vfu_ctx, cap);
 

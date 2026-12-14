@@ -83,6 +83,8 @@ PCI_CAP_ID_MSI = 0x5
 PCI_CAP_ID_MSIX = 0x11
 PCI_CAP_ID_EXP = 0x10
 
+PCI_EXP_DEVCTL = 8  # Device Control
+PCI_EXP_DEVCTL_BCR_FLR = 0x8000  # Bridge Configuration Retry / FLR
 PCI_EXP_DEVCTL2 = 40
 PCI_EXP_LNKCTL2 = 48
 
@@ -103,12 +105,21 @@ PCI_BASE_ADDRESS_MEM_PREFETCH = 0x08
 # MSI registers
 PCI_MSI_FLAGS = 2  # Message Control offset
 PCI_MSI_ADDRESS_LO = 4  # Message Address offset
+PCI_MSI_ADDRESS_HI = 8  # Upper 32 bits (if PCI_MSI_FLAGS_64BIT set)
+PCI_MSI_DATA_64 = 12  # 16 bits of data for 64-bit devices
+PCI_MSI_MASK_64 = 16  # Mask bits register for 64-bit devices
+PCI_MSI_PENDING_64 = 20  # Pending bits register for 64-bit devices
 PCI_MSI_FLAGS_ENABLE = 0x0001  # MSI enable
+PCI_MSI_FLAGS_QMASK = 0x000e  # Multiple Message Capable
+PCI_MSI_FLAGS_QSIZE = 0x0070  # Multiple Message Enable
+PCI_MSI_FLAGS_64BIT = 0x0080  # 64-bit addresses allowed
+PCI_MSI_FLAGS_MASKBIT = 0x0100  # Per-vector masking capable
 PCI_CAP_MSI_SIZEOF = 24  # size of MSI registers
 
 # MSI-X registers
 PCI_MSIX_FLAGS = 2  # Message Control
 PCI_MSIX_TABLE = 4  # Table offset
+PCI_MSIX_FLAGS_QSIZE = 0x07ff  # Table size
 PCI_MSIX_FLAGS_MASKALL = 0x4000  # Mask all vectors for this function
 PCI_MSIX_FLAGS_ENABLE = 0x8000  # MSI-X enable
 PCI_CAP_MSIX_SIZEOF = 12  # size of MSIX registers

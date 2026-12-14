@@ -430,9 +430,11 @@ typedef int (vfu_reset_cb_t)(vfu_ctx_t *vfu_ctx, vfu_reset_type_t type);
  * A reset should ensure that all on-going use of device IRQs or guest memory is
  * completed or cancelled before returning from the callback.
  *
- * After the callback returns successfully, the library clears MSI Enable,
- * MSI-X Enable and the MSI-X Function Mask in the capabilities it manages
- * (those added without VFU_CAP_FLAG_CALLBACK or VFU_CAP_FLAG_READONLY).
+ * After the callback returns successfully, the library resets the MSI and
+ * MSI-X capabilities it manages (those added without VFU_CAP_FLAG_CALLBACK or
+ * VFU_CAP_FLAG_READONLY): for MSI it clears MSI Enable, Multiple Message
+ * Enable, the message address, upper address and data, and the mask bits; for
+ * MSI-X it clears MSI-X Enable and the Function Mask.
  *
  * @vfu_ctx: the libvfio-user context
  * @reset: device reset callback
