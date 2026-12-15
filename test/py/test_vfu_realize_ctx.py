@@ -28,6 +28,7 @@
 #
 
 import errno
+import pytest
 from libvfio_user import *
 
 
@@ -99,6 +100,70 @@ def test_vfu_realize_ctx_pci_bars():
                                | PCI_BASE_ADDRESS_MEM_PREFETCH)
 
     vfu_destroy_ctx(ctx)
+
+
+# Even slots start 64-bit BAR pairs.
+@pytest.mark.parametrize("bar", [0, 2, 4])
+# Both values leave bit 0 clear.
+@pytest.mark.parametrize("upper", [0, 0xDEADBEEE])
+# The test covers both prefetch settings.
+@pytest.mark.parametrize("prefetch", [False, True])
+def test_vfu_realize_ctx_64bit_bar_address(bar, upper, prefetch):
+    """Realization preserves the upper address before any client write."""
+    ctx = vfu_create_ctx(flags=LIBVFIO_USER_FLAG_ATTACH_NB)
+    assert ctx is not None
+    client = None
+
+    try:
+        assert vfu_pci_init(ctx) == 0
+        flags = (VFU_REGION_FLAG_RW | VFU_REGION_FLAG_MEM
+                 | VFU_REGION_FLAG_64_BITS)
+        low = PCI_BASE_ADDRESS_MEM_TYPE_64
+        if prefetch:
+            flags |= VFU_REGION_FLAG_PREFETCH
+            low |= PCI_BASE_ADDRESS_MEM_PREFETCH
+
+        assert vfu_setup_region(ctx, index=bar, size=4096, flags=flags) == 0
+        get_pci_header(ctx).bars[bar + 1].mem = upper
+
+        assert vfu_realize_ctx(ctx) == 0
+
+        expected = struct.pack("<II", low, upper)
+        # BARs start at 0x10. Two 4-byte slots make one 64-bit BAR.
+        offset = 0x10 + 4 * bar
+        assert get_pci_cfg_space(ctx)[offset:offset + 8] == expected
+
+        # The first client BAR access is a read, without a sizing write.
+        client = connect_client(ctx)
+        assert read_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
+                           offset=offset, count=8) == expected
+    finally:
+        if client is not None:
+            client.disconnect(ctx)
+        vfu_destroy_ctx(ctx)
+
+
+# Odd slots can be independent I/O BARs.
+@pytest.mark.parametrize("bar", [1, 3, 5])
+def test_vfu_realize_ctx_independent_io_bar(bar):
+    """An independent odd-slot I/O BAR retains its type bit."""
+    ctx = vfu_create_ctx()
+    assert ctx is not None
+
+    try:
+        # An odd slot remains independent when the preceding BAR is 32-bit.
+        assert vfu_setup_region(ctx, index=bar - 1, size=4096,
+                                flags=(VFU_REGION_FLAG_RW
+                                       | VFU_REGION_FLAG_MEM)) == 0
+        assert vfu_setup_region(ctx, index=bar, size=4096,
+                                flags=VFU_REGION_FLAG_RW) == 0
+        assert vfu_realize_ctx(ctx) == 0
+
+        hdr = get_pci_header(ctx)
+        assert hdr.bars[bar - 1].mem == PCI_BASE_ADDRESS_SPACE_MEMORY
+        assert hdr.bars[bar].io == PCI_BASE_ADDRESS_SPACE_IO
+    finally:
+        vfu_destroy_ctx(ctx)
 
 
 def test_vfu_realize_ctx_irqs():

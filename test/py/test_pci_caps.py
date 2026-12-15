@@ -51,7 +51,6 @@ def teardown_function(function):
 
 
 def setup_pci_dev(config_space=True):
-    global ctx
     ret = vfu_pci_init(ctx, pci_type=VFU_PCI_TYPE_CONVENTIONAL)
     assert ret == 0
     if config_space:
@@ -510,6 +509,43 @@ def test_pci_cap_write_msix():
     payload = read_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
                           offset=offset + PCI_MSIX_FLAGS, count=2)
     assert payload == to_bytes_le(PCI_MSIX_FLAGS_ENABLE, 2)
+
+
+@patch("libvfio_user.pci_region_cb", side_effect=__pci_region_cb)
+def test_pci_cap_write_msix_past_end(mock_pci_region_cb):
+    """
+    A write that starts inside a capability and runs past its end is split at
+    the end of the capability: the capability gets only the bytes it has left
+    and the rest goes to the config space callback.
+    """
+    setup_pci_dev()
+
+    pos = vfu_pci_add_capability(ctx, pos=0, flags=0,
+                                 data=struct.pack("ccHII",
+                                                  to_byte(PCI_CAP_ID_MSIX),
+                                                  b'\0', 0, 0, 0))
+    assert pos == cap_offsets[0]
+
+    ret = vfu_realize_ctx(ctx)
+    assert ret == 0
+    client = connect_client(ctx)
+
+    offset = vfu_pci_find_capability(ctx, False, PCI_CAP_ID_MSIX)
+    end = offset + PCI_CAP_MSIX_SIZEOF
+
+    # start at the last byte of the capability
+    for count in (2, 4, PCI_CAP_MSIX_SIZEOF):
+        mock_pci_region_cb.reset_mock()
+        write_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
+                     offset=end - 1, count=count, data=b'\xff' * count)
+        mock_pci_region_cb.assert_called_once()
+        args = mock_pci_region_cb.call_args[0]
+        assert (args[2], args[3], args[4]) == (count - 1, end, True)
+
+    # the capability's flags are untouched
+    payload = read_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
+                          offset=offset + PCI_MSIX_FLAGS, count=2)
+    assert payload == b'\x00\x00'
 
 
 def test_pci_cap_write_pxdc2():

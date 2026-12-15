@@ -48,13 +48,11 @@ def setup_function(function):
 
 
 def teardown_function(function):
-    global ctx, client
     client.disconnect(ctx)
     vfu_destroy_ctx(ctx)
 
 
 def setup_dma_regions(dma_regions=[(0x0, PAGE_SIZE)]):
-    global ctx, client
     for dma_region in dma_regions:
         payload = struct.pack("II", 0, 0)
         payload = vfio_user_dma_map(argsz=len(vfio_user_dma_map()),

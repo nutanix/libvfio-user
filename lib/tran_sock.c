@@ -202,8 +202,6 @@ tran_sock_recv_fds(int sock, struct vfio_user_header *hdr, bool is_reply,
 {
     int ret;
 
-    /* FIXME if ret == -1 then fcntl can overwrite recv's errno */
-
     ret = get_msg(hdr, sizeof(*hdr), fds, nr_fds, sock, 0);
     if (ret < 0) {
         return ret;
