@@ -484,7 +484,8 @@ pci_config_space_next_segment(vfu_ctx_t *ctx, size_t count, loff_t offset,
     }
 
     *cb = pci_cap_access;
-    return MIN(count, cap->size);
+    /* Stop at the end of the capability, not cap->size bytes from offset. */
+    return MIN(count, cap->off + cap->size - (size_t)offset);
 }
 
 /*

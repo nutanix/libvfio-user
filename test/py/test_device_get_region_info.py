@@ -177,8 +177,6 @@ def test_device_get_region_info_larger_argsz():
 
 
 def test_device_get_region_info_small_argsz_caps():
-    global client
-
     payload = vfio_region_info(argsz=argsz, flags=0,
                           index=VFU_PCI_DEV_BAR2_REGION_IDX, cap_offset=0,
                           size=0, offset=0)

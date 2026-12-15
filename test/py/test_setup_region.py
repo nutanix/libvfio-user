@@ -127,8 +127,6 @@ def test_setup_region_bad_pci():
 
 def test_setup_region_64bit_bar_odd_indices():
     """Test that odd BARs (1, 3, 5) cannot be configured as 64-bit."""
-    global ctx
-
     clear_bar_regions(ctx, EVEN_BARS + ODD_BARS)
 
     for bar_idx in ODD_BARS:
@@ -142,8 +140,6 @@ def test_setup_region_64bit_bar_odd_indices():
 def test_setup_region_64bit_even_then_odd_fails():
     """Test that configuring even BARs (0, 2, 4) as 64-bit prevents odd BARs
     (1, 3, 5) from being configured."""
-    global ctx
-
     # Clear all BAR regions
     clear_bar_regions(ctx, EVEN_BARS + ODD_BARS)
 
@@ -166,8 +162,6 @@ def test_setup_region_64bit_even_then_odd_fails():
 def test_setup_region_64bit_odd_then_even_fails():
     """Test that configuring odd BARs (1, 3, 5) prevents even BARs (0, 2, 4)
     from being configured as 64-bit."""
-    global ctx
-
     # Clear all BAR regions
     clear_bar_regions(ctx, ODD_BARS + EVEN_BARS)
 
@@ -206,8 +200,6 @@ def pci_cfg_region_cb(ctx, buf, count, offset, is_write):
 
 
 def test_setup_region_cfg_always_cb():
-    global ctx
-
     ret = vfu_setup_region(ctx, index=VFU_PCI_DEV_CFG_REGION_IDX,
                            size=PCI_CFG_SPACE_EXP_SIZE, cb=pci_cfg_region_cb,
                            flags=(VFU_REGION_FLAG_RW |
@@ -227,8 +219,6 @@ def test_setup_region_cfg_always_cb():
 
 
 def test_region_offset_overflow():
-    global ctx
-
     ret = vfu_setup_region(ctx, index=VFU_PCI_DEV_CFG_REGION_IDX,
                            size=PCI_CFG_SPACE_EXP_SIZE, cb=pci_cfg_region_cb,
                            flags=(VFU_REGION_FLAG_RW))
@@ -246,8 +236,6 @@ def test_region_offset_overflow():
 
 
 def test_access_region_zero_count():
-    global ctx
-
     ret = vfu_setup_region(ctx, index=VFU_PCI_DEV_BAR0_REGION_IDX,
                            size=0x1000, flags=VFU_REGION_FLAG_RW)
     assert ret == 0
@@ -268,8 +256,6 @@ def test_access_region_zero_count():
 
 
 def test_access_region_large_count():
-    global ctx
-
     client = connect_client(ctx)
 
     read_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX, offset=0,
@@ -279,8 +265,6 @@ def test_access_region_large_count():
 
 
 def test_region_offset_too_short():
-    global ctx
-
     client = connect_client(ctx)
 
     payload = struct.pack("Q", 0)
@@ -292,8 +276,6 @@ def test_region_offset_too_short():
 
 
 def test_setup_region_large_64bit_bar_sizes():
-    global ctx
-
     clear_bar_regions(ctx, [VFU_PCI_DEV_BAR2_REGION_IDX,
                             VFU_PCI_DEV_BAR3_REGION_IDX,
                             VFU_PCI_DEV_BAR4_REGION_IDX,

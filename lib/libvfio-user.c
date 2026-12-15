@@ -984,7 +984,6 @@ handle_migration_device_feature_get(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg,
         + sizeof(struct vfio_user_device_feature_migration);
 
     if (req->argsz < msg->out.iov.iov_len) {
-        iov_free(&msg->out.iov);
         return ERROR_INT(EINVAL);
     }
 
@@ -1055,6 +1054,12 @@ handle_dma_device_feature_get(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg,
 
     dma_controller_t *dma = vfu_ctx->dma;
 
+    if (msg->in.iov.iov_len < header_size) {
+        vfu_log(vfu_ctx, LOG_ERR, "message too short (%zu)",
+                msg->in.iov.iov_len);
+        return ERROR_INT(EINVAL);
+    }
+
     if (dma == NULL) {
         vfu_log(vfu_ctx, LOG_ERR, "DMA not enabled for DMA device feature");
         return ERROR_INT(EINVAL);
@@ -1068,7 +1073,6 @@ handle_dma_device_feature_get(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg,
     msg->out.iov.iov_len = header_size + bitmap_size;
 
     if (req->argsz < msg->out.iov.iov_len) {
-        iov_free(&msg->out.iov);
         return ERROR_INT(EINVAL);
     }
 
@@ -1093,10 +1097,6 @@ handle_dma_device_feature_get(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg,
                                             bitmap_size,
                                             bitmap);
 
-    if (ret < 0) {
-        iov_free(&msg->out.iov);
-    }
-
     return ret;
 }
 
@@ -1119,6 +1119,23 @@ handle_dma_device_feature_set(vfu_ctx_t *vfu_ctx, uint32_t feature,
 
     dma_controller_dirty_page_logging_stop(dma);
     return 0;
+}
+
+/*
+ * Returns the size of the data that must follow struct vfio_user_device_feature
+ * in a SET request for the given feature.
+ */
+static size_t
+device_feature_set_data_size(uint32_t feature)
+{
+    switch (feature) {
+        case VFIO_DEVICE_FEATURE_MIG_DEVICE_STATE:
+            return sizeof(struct vfio_user_device_feature_mig_state);
+        case VFIO_DEVICE_FEATURE_DMA_LOGGING_START:
+            return sizeof(struct vfio_user_device_feature_dma_logging_control);
+        default:
+            return 0;
+    }
 }
 
 static int
@@ -1163,12 +1180,18 @@ handle_device_feature(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg)
         }
 
         case VFIO_DEVICE_FEATURE_SET: {
+            if (msg->in.iov.iov_len < sizeof(*req) +
+                                      device_feature_set_data_size(feature)) {
+                vfu_log(vfu_ctx, LOG_ERR, "message too short (%zu)",
+                        msg->in.iov.iov_len);
+                return ERROR_INT(EINVAL);
+            }
+
             msg->out.iov.iov_len = msg->in.iov.iov_len;
 
             if (req->argsz < msg->out.iov.iov_len) {
                 vfu_log(vfu_ctx, LOG_ERR, "bad argsz (%d<%ld)", req->argsz,
                         msg->out.iov.iov_len);
-                iov_free(&msg->out.iov);
                 return ERROR_INT(EINVAL);
             }
 
@@ -1211,7 +1234,6 @@ handle_device_feature(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg)
             if (req->argsz < msg->out.iov.iov_len) {
                 vfu_log(vfu_ctx, LOG_ERR, "bad argsz (%d<%ld)", req->argsz,
                         msg->out.iov.iov_len);
-                iov_free(&msg->out.iov);
                 return ERROR_INT(EINVAL);
             }
 
@@ -1409,8 +1431,18 @@ handle_request(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg)
     }
 
     if (ret < 0) {
+        int saved_errno = errno;
+
         vfu_log(vfu_ctx, LOG_ERR, "msg%#hx: cmd %d failed: %m",
                 msg->hdr.msg_id, msg->hdr.cmd);
+
+        /*
+         * An error reply carries no payload. A handler can fail after setting
+         * up msg->out.iov (or after setting iov_len but before its allocation
+         * succeeded), so drop whatever is there.
+         */
+        iov_free(&msg->out.iov);
+        errno = saved_errno;
     }
 
     return do_reply(vfu_ctx, msg, ret == 0 ? 0 : errno);
@@ -1748,6 +1780,12 @@ vfu_realize_ctx(vfu_ctx_t *vfu_ctx)
 
     // Set type for region registers.
     for (i = 0; i < PCI_BARS_NR; i++) {
+        /* The upper half of a 64-bit BAR contains only address bits. */
+        if (i % 2 == 1 &&
+            (vfu_ctx->reg_info[i - 1].flags & VFU_REGION_FLAG_64_BITS)) {
+            continue;
+        }
+
         if (!(vfu_ctx->reg_info[i].flags & VFU_REGION_FLAG_MEM)) {
             vfu_ctx->pci.config_space->hdr.bars[i].io.region_type |= 0x1;
         }
@@ -1956,11 +1994,6 @@ vfu_create_ctx(vfu_trans_t trans, const char *path, int flags, void *pvt,
         goto err_out;
     }
 
-    /*
-     * FIXME: Now we always allocate for migration region. Check if its better
-     * to separate migration region from standard regions in vfu_ctx.reg_info
-     * and move it into vfu_ctx.migration.
-     */
     vfu_ctx->nr_regions = VFU_PCI_DEV_NUM_REGIONS;
     vfu_ctx->reg_info = calloc(vfu_ctx->nr_regions, sizeof(*vfu_ctx->reg_info));
     if (vfu_ctx->reg_info == NULL) {
