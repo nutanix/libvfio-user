@@ -44,6 +44,9 @@ handle_device_get_irq_info(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg);
 int
 handle_device_set_irqs(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg);
 
+const char *
+vfio_irq_idx_to_str(int index);
+
 #endif /* LIB_VFIO_USER_IRQ_H */
 
 /* ex: set tabstop=4 shiftwidth=4 softtabstop=4 expandtab: */

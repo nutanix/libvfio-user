@@ -2321,8 +2321,8 @@ vfu_setup_device_nr_irqs(vfu_ctx_t *vfu_ctx, enum vfu_dev_irq_type type,
     if ((type == VFU_DEV_MSI_IRQ &&
          (count > 32 || (count & (count - 1)) != 0)) ||
         (type == VFU_DEV_MSIX_IRQ && count > 2048)) {
-        vfu_log(vfu_ctx, LOG_ERR, "Invalid IRQ count %u for type index %u",
-                count, type);
+        vfu_log(vfu_ctx, LOG_ERR, "Invalid IRQ count %u for IRQ type %s",
+                count, vfio_irq_idx_to_str(type));
         return ERROR_INT(EINVAL);
     }
 
