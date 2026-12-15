@@ -586,8 +586,9 @@ def test_device_feature_short_get_dma():
     rejected.
     """
     report_size = len(vfio_user_device_feature_dma_logging_report())
+    bitmap_size = 8
     feature = vfio_user_device_feature(
-        argsz=len(vfio_user_device_feature()) + report_size + 8,
+        argsz=len(vfio_user_device_feature()) + report_size + bitmap_size,
         flags=VFIO_DEVICE_FEATURE_DMA_LOGGING_REPORT | VFIO_DEVICE_FEATURE_GET
     )
     for size in (0, report_size - 1):
