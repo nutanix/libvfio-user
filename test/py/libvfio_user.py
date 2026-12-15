@@ -83,7 +83,7 @@ PCI_CAP_ID_MSI = 0x5
 PCI_CAP_ID_MSIX = 0x11
 PCI_CAP_ID_EXP = 0x10
 
-PCI_EXP_DEVCTL = 8  # Device Control
+PCI_EXP_DEVCTL = 0x08  # Device Control
 PCI_EXP_DEVCTL_BCR_FLR = 0x8000  # Bridge Configuration Retry / FLR
 PCI_EXP_DEVCTL2 = 40
 PCI_EXP_LNKCTL2 = 48
@@ -103,12 +103,12 @@ PCI_BASE_ADDRESS_MEM_TYPE_64 = 0x04
 PCI_BASE_ADDRESS_MEM_PREFETCH = 0x08
 
 # MSI registers
-PCI_MSI_FLAGS = 2  # Message Control offset
-PCI_MSI_ADDRESS_LO = 4  # Message Address offset
-PCI_MSI_ADDRESS_HI = 8  # Upper 32 bits (if PCI_MSI_FLAGS_64BIT set)
-PCI_MSI_DATA_64 = 12  # 16 bits of data for 64-bit devices
-PCI_MSI_MASK_64 = 16  # Mask bits register for 64-bit devices
-PCI_MSI_PENDING_64 = 20  # Pending bits register for 64-bit devices
+PCI_MSI_FLAGS = 0x02  # Message Control offset
+PCI_MSI_ADDRESS_LO = 0x04  # Message Address offset
+PCI_MSI_ADDRESS_HI = 0x08  # Upper 32 bits (if PCI_MSI_FLAGS_64BIT set)
+PCI_MSI_DATA_64 = 0x0c  # 16 bits of data for 64-bit devices
+PCI_MSI_MASK_64 = 0x10  # Mask bits register for 64-bit devices
+PCI_MSI_PENDING_64 = 0x14  # Pending bits register for 64-bit devices
 PCI_MSI_FLAGS_ENABLE = 0x0001  # MSI enable
 PCI_MSI_FLAGS_QMASK = 0x000e  # Multiple Message Capable
 PCI_MSI_FLAGS_QSIZE = 0x0070  # Multiple Message Enable
@@ -848,6 +848,24 @@ class Client:
 
         # notice client closed connection
         vfu_run_ctx(ctx, errno.ENOTCONN)
+
+    def cfg_write(self, ctx, offset, value, count):
+        """
+        Writes value, as count little-endian bytes, to PCI config space at
+        offset.
+        """
+        data = to_bytes_le(value, count)
+        write_region(ctx, self.sock, VFU_PCI_DEV_CFG_REGION_IDX,
+                     offset=offset, count=count, data=data)
+
+    def cfg_read(self, ctx, offset, count):
+        """
+        Reads count bytes from PCI config space at offset and returns them as a
+        little-endian integer.
+        """
+        payload = read_region(ctx, self.sock, VFU_PCI_DEV_CFG_REGION_IDX,
+                              offset=offset, count=count)
+        return int.from_bytes(payload, "little")
 
 
 def connect_client(*args, **kwargs):

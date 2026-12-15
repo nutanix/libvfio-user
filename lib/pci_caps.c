@@ -512,6 +512,11 @@ reset_msi_msix(vfu_ctx_t *vfu_ctx)
             struct msicap *msi = cap_data(vfu_ctx, cap);
 
             /*
+             * PCI Local Bus Specification 3.0, 6.8.1.3: MSI Enable is 0 and
+             * Multiple Message Enable is 000b after reset. The message
+             * address, upper address, data and mask bits are cleared as
+             * QEMU's msi_reset() does.
+             *
              * Leave the read-only fields (MMC, 64-bit, per-vector masking)
              * and the pending bits, which belong to the device, alone.
              */
@@ -528,6 +533,10 @@ reset_msi_msix(vfu_ctx_t *vfu_ctx)
         } else if (cap->id == PCI_CAP_ID_MSIX) {
             struct msixcap *msix = cap_data(vfu_ctx, cap);
 
+            /*
+             * PCI Local Bus Specification 3.0, 6.8.2.3: MSI-X Enable and the
+             * Function Mask are 0 after reset.
+             */
             msix->mxc.fm = 0;
             msix->mxc.mxe = 0;
         }

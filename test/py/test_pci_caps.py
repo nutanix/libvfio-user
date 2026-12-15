@@ -344,8 +344,8 @@ def test_pci_cap_write_px(mock_quiesce, mock_reset):
     client = connect_client(ctx)
 
     # iflr
-    offset = PCI_STD_HEADER_SIZEOF + 8
-    data = b'\x00\x80'
+    offset = PCI_STD_HEADER_SIZEOF + PCI_EXP_DEVCTL
+    data = to_bytes_le(PCI_EXP_DEVCTL_BCR_FLR, 2)
     write_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX, offset=offset,
                  count=len(data), data=data)
 
@@ -548,9 +548,35 @@ def test_pci_cap_write_msix_past_end(mock_pci_region_cb):
     assert payload == b'\x00\x00'
 
 
+def lowest_set_bit(mask):
+    """
+    Returns mask with only its lowest set bit kept, e.g. 0x0070 -> 0x0010.
+
+    In two's complement, -mask is ~mask + 1: the bits above the lowest set bit
+    of mask are inverted and the lowest set bit itself stays set, so
+    mask & -mask keeps only that bit. It is the same as
+    1 << (ffs(mask) - 1).
+    """
+    return mask & -mask
+
+
 def field(mask, value):
-    """Returns value shifted into the bits of mask."""
-    return value * (mask & -mask)
+    """
+    Returns value placed in the register field described by mask.
+
+    mask is the set of bits the field occupies in the register (for example
+    PCI_MSI_FLAGS_QSIZE, 0x0070, bits 4-6) and value is the number to store in
+    the field, counted from the field's lowest bit. For example,
+    field(PCI_MSI_FLAGS_QSIZE, 3) is 0x0030: Multiple Message Enable set to 3,
+    meaning 8 vectors.
+
+    Multiplying by lowest_set_bit(mask) shifts value left by the position of
+    the field's lowest bit, so this is the same as
+    (value << (ffs(mask) - 1)) & mask. value must fit in the field.
+    """
+    assert value * lowest_set_bit(mask) & ~mask == 0, \
+        "value %#x does not fit in mask %#x" % (value, mask)
+    return (value * lowest_set_bit(mask)) & mask
 
 
 # Read-only fields of the MSI and MSI-X capabilities used by the reset tests:
@@ -593,18 +619,6 @@ def add_msi_msix_caps():
                                             MSIX_FLAGS_RO, 0, 0))
 
 
-def cfg_write(client, offset, value, count):
-    data = to_bytes_le(value, count)
-    write_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX, offset=offset,
-                 count=count, data=data)
-
-
-def cfg_read(client, offset, count):
-    payload = read_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
-                          offset=offset, count=count)
-    return int.from_bytes(payload, "little")
-
-
 def enable_msi_msix(client):
     """
     Writes the writable MSI and MSI-X fields, checks they read back, and
@@ -621,8 +635,8 @@ def enable_msi_msix(client):
             (msix + PCI_MSIX_FLAGS, MSIX_FLAGS_RW, 2, MSIX_FLAGS_RO))
 
     for offset, value, count, ro in regs:
-        cfg_write(client, offset, value, count)
-        assert cfg_read(client, offset, count) == value | ro
+        client.cfg_write(ctx, offset, value, count)
+        assert client.cfg_read(ctx, offset, count) == value | ro
 
     return msi, msix
 
@@ -632,16 +646,16 @@ def assert_msi_msix_reset(client, msi, msix):
     Checks that the writable MSI and MSI-X fields are cleared and that the
     read-only ones are unchanged.
     """
-    flags = cfg_read(client, msi + PCI_MSI_FLAGS, 2)
+    flags = client.cfg_read(ctx, msi + PCI_MSI_FLAGS, 2)
     assert flags & MSI_FLAGS_RW_MASK == 0
     assert flags & MSI_FLAGS_RO_MASK == MSI_FLAGS_RO
-    assert cfg_read(client, msi + PCI_MSI_ADDRESS_LO, 4) == 0
-    assert cfg_read(client, msi + PCI_MSI_ADDRESS_HI, 4) == 0
-    assert cfg_read(client, msi + PCI_MSI_DATA_64, 2) == 0
-    assert cfg_read(client, msi + PCI_MSI_MASK_64, 4) == 0
-    assert cfg_read(client, msi + PCI_MSI_PENDING_64, 4) == MSI_PENDING
+    assert client.cfg_read(ctx, msi + PCI_MSI_ADDRESS_LO, 4) == 0
+    assert client.cfg_read(ctx, msi + PCI_MSI_ADDRESS_HI, 4) == 0
+    assert client.cfg_read(ctx, msi + PCI_MSI_DATA_64, 2) == 0
+    assert client.cfg_read(ctx, msi + PCI_MSI_MASK_64, 4) == 0
+    assert client.cfg_read(ctx, msi + PCI_MSI_PENDING_64, 4) == MSI_PENDING
 
-    flags = cfg_read(client, msix + PCI_MSIX_FLAGS, 2)
+    flags = client.cfg_read(ctx, msix + PCI_MSIX_FLAGS, 2)
     assert flags & MSIX_FLAGS_RW_MASK == 0
     assert flags & PCI_MSIX_FLAGS_QSIZE == MSIX_FLAGS_RO
 
@@ -687,7 +701,7 @@ def test_flr_resets_msi_msix(mock_quiesce, mock_reset):
 
     # initiate FLR
     px = vfu_pci_find_capability(ctx, False, PCI_CAP_ID_EXP)
-    cfg_write(client, px + PCI_EXP_DEVCTL, PCI_EXP_DEVCTL_BCR_FLR, 2)
+    client.cfg_write(ctx, px + PCI_EXP_DEVCTL, PCI_EXP_DEVCTL_BCR_FLR, 2)
     mock_reset.assert_called_once_with(ctx, VFU_RESET_PCI_FLR)
 
     assert_msi_msix_reset(client, msi, msix)
