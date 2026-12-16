@@ -332,8 +332,14 @@ handle_px_pxdc_write(vfu_ctx_t *vfu_ctx, struct pxcap *px,
             return ERROR_INT(EINVAL);
         }
         if (vfu_ctx->reset != NULL) {
+            int ret;
+
             vfu_log(vfu_ctx, LOG_DEBUG, "initiate function level reset");
-	    return call_reset_cb(vfu_ctx, VFU_RESET_PCI_FLR);
+            ret = call_reset_cb(vfu_ctx, VFU_RESET_PCI_FLR);
+            if (ret == 0) {
+                reset_msi_msix(vfu_ctx);
+            }
+            return ret;
         } else {
             vfu_log(vfu_ctx, LOG_ERR, "FLR callback is not implemented");
         }
@@ -487,6 +493,54 @@ cap_find_by_offset(vfu_ctx_t *vfu_ctx, loff_t offset, size_t count)
         }
     }
     return NULL;
+}
+
+void
+reset_msi_msix(vfu_ctx_t *vfu_ctx)
+{
+    size_t i;
+
+    for (i = 0; i < vfu_ctx->pci.nr_caps; i++) {
+        struct pci_cap *cap = &vfu_ctx->pci.caps[i];
+
+        /* The library doesn't manage the state of these capabilities. */
+        if (cap->flags & (VFU_CAP_FLAG_CALLBACK | VFU_CAP_FLAG_READONLY)) {
+            continue;
+        }
+
+        if (cap->id == PCI_CAP_ID_MSI) {
+            struct msicap *msi = cap_data(vfu_ctx, cap);
+
+            /*
+             * PCI Local Bus Specification 3.0, 6.8.1.3: MSI Enable is 0 and
+             * Multiple Message Enable is 000b after reset. The message
+             * address, upper address, data and mask bits are cleared as
+             * QEMU's msi_reset() does.
+             *
+             * Leave the read-only fields (MMC, 64-bit, per-vector masking)
+             * and the pending bits, which belong to the device, alone.
+             */
+            msi->mc.msie = 0;
+            msi->mc.mme = 0;
+            msi->ma.addr = 0;
+            if (msi->mc.c64) {
+                msi->mua = 0;
+            }
+            msi->md = 0;
+            if (msi->mc.pvm) {
+                msi->mmask = 0;
+            }
+        } else if (cap->id == PCI_CAP_ID_MSIX) {
+            struct msixcap *msix = cap_data(vfu_ctx, cap);
+
+            /*
+             * PCI Local Bus Specification 3.0, 6.8.2.3: MSI-X Enable and the
+             * Function Mask are 0 after reset.
+             */
+            msix->mxc.fm = 0;
+            msix->mxc.mxe = 0;
+        }
+    }
 }
 
 ssize_t

@@ -72,6 +72,16 @@ ssize_t
 pci_cap_access(vfu_ctx_t *ctx, char *buf, size_t count, loff_t offset,
                bool is_write);
 
+/*
+ * Put the MSI and MSI-X capabilities we manage back into their default state
+ * after reset.
+ * For MSI, MSI Enable, Multiple Message Enable, the message address, upper
+ * address and data, and the mask bits are cleared. For MSI-X, MSI-X Enable and
+ * the Function Mask are cleared.
+ */
+void
+reset_msi_msix(vfu_ctx_t *ctx);
+
 bool
 access_is_pci_cap_exp(const vfu_ctx_t *vfu_ctx, size_t region_index,
                       uint64_t offset);
