@@ -40,7 +40,7 @@
 
 #define LM2VFIO_IRQT(type) (type - 1)
 
-static const char *
+const char *
 vfio_irq_idx_to_str(int index)
 {
     switch (index) {

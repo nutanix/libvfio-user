@@ -35,6 +35,9 @@
 
 #include "private.h"
 
+const char *
+vfio_irq_idx_to_str(int index);
+
 void
 irqs_reset(vfu_ctx_t *vfu_ctx);
 

@@ -1056,6 +1056,12 @@ handle_dma_device_feature_get(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg,
 
     dma_controller_t *dma = vfu_ctx->dma;
 
+    if (msg->in.iov.iov_len < header_size) {
+        vfu_log(vfu_ctx, LOG_ERR, "message too short (%zu)",
+                msg->in.iov.iov_len);
+        return ERROR_INT(EINVAL);
+    }
+
     if (dma == NULL) {
         vfu_log(vfu_ctx, LOG_ERR, "DMA not enabled for DMA device feature");
         return ERROR_INT(EINVAL);
@@ -1117,6 +1123,23 @@ handle_dma_device_feature_set(vfu_ctx_t *vfu_ctx, uint32_t feature,
     return 0;
 }
 
+/*
+ * Returns the size of the data that must follow struct vfio_user_device_feature
+ * in a SET request for the given feature.
+ */
+static size_t
+device_feature_set_data_size(uint32_t feature)
+{
+    switch (feature) {
+        case VFIO_DEVICE_FEATURE_MIG_DEVICE_STATE:
+            return sizeof(struct vfio_user_device_feature_mig_state);
+        case VFIO_DEVICE_FEATURE_DMA_LOGGING_START:
+            return sizeof(struct vfio_user_device_feature_dma_logging_control);
+        default:
+            return 0;
+    }
+}
+
 static int
 handle_device_feature(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg)
 {
@@ -1159,6 +1182,13 @@ handle_device_feature(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg)
         }
 
         case VFIO_DEVICE_FEATURE_SET: {
+            if (msg->in.iov.iov_len < sizeof(*req) +
+                                      device_feature_set_data_size(feature)) {
+                vfu_log(vfu_ctx, LOG_ERR, "message too short (%zu)",
+                        msg->in.iov.iov_len);
+                return ERROR_INT(EINVAL);
+            }
+
             msg->out.iov.iov_len = msg->in.iov.iov_len;
 
             if (req->argsz < msg->out.iov.iov_len) {
@@ -1775,11 +1805,6 @@ vfu_realize_ctx(vfu_ctx_t *vfu_ctx)
     }
 
     if (vfu_ctx->irqs == NULL) {
-        /*
-         * FIXME need to check that the number of MSI and MSI-X IRQs are valid
-         * (1, 2, 4, 8, 16 or 32 for MSI and up to 2048 for MSI-X).
-         */
-
         // Work out highest count of irq vectors.
         for (i = 0; i < VFU_DEV_NUM_IRQS; i++) {
             if (max_ivs < vfu_ctx->irq_count[i]) {
@@ -2291,6 +2316,15 @@ vfu_setup_device_nr_irqs(vfu_ctx_t *vfu_ctx, enum vfu_dev_irq_type type,
 
     if (type >= VFU_DEV_NUM_IRQS) {
         vfu_log(vfu_ctx, LOG_ERR, "Invalid IRQ type index %u", type);
+        return ERROR_INT(EINVAL);
+    }
+
+    // PCI spec limits. A count of 0 (no IRQs) passes the power-of-two test.
+    if ((type == VFU_DEV_MSI_IRQ &&
+         (count > 32 || (count & (count - 1)) != 0)) ||
+        (type == VFU_DEV_MSIX_IRQ && count > 2048)) {
+        vfu_log(vfu_ctx, LOG_ERR, "Invalid %s IRQ count %u",
+                vfio_irq_idx_to_str(type), count);
         return ERROR_INT(EINVAL);
     }
 
