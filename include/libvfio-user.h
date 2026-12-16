@@ -131,6 +131,11 @@ vfu_create_ctx(vfu_trans_t trans, const char *path,
  * register a reset callback via vfu_setup_device_reset_cb()
  * before realization, otherwise realization fails with EINVAL.
  *
+ * If there is an MSI-X capability, the BARs named by its Table BIR and PBA BIR
+ * must have been set up with vfu_setup_region(), large enough to hold the MSI-X
+ * table and the PBA at the offsets the capability gives, and the table and the
+ * PBA must not overlap, otherwise realization fails with EINVAL.
+ *
  * If realization fails, the context must not be used again, other than to
  * destroy it with vfu_destroy_ctx(): in particular, vfu_realize_ctx() must not
  * be called on it again.
@@ -438,7 +443,8 @@ typedef int (vfu_reset_cb_t)(vfu_ctx_t *vfu_ctx, vfu_reset_type_t type);
  * MSI-X capabilities it manages (those added without VFU_CAP_FLAG_CALLBACK or
  * VFU_CAP_FLAG_READONLY): for MSI it clears MSI Enable, Multiple Message
  * Enable, the message address, upper address and data, and the mask bits; for
- * MSI-X it clears MSI-X Enable and the Function Mask.
+ * MSI-X it clears MSI-X Enable and the Function Mask, and the pending bits the
+ * library keeps for it (see vfu_irq_trigger()).
  *
  * @vfu_ctx: the libvfio-user context
  * @reset: device reset callback
@@ -600,6 +606,36 @@ int
 vfu_setup_irq_state_callback(vfu_ctx_t *vfu_ctx, enum vfu_dev_irq_type type,
                              vfu_dev_irq_state_cb_t *cb);
 
+/*
+ * Function that is called when the MSI-X Pending Bit Array (PBA) changes.
+ *
+ * The library keeps the PBA of the MSI-X capability it manages (one added
+ * without VFU_CAP_FLAG_CALLBACK or VFU_CAP_FLAG_READONLY) in private memory:
+ * see vfu_irq_trigger(). A device that serves the PBA in its BAR can use this
+ * callback to keep it up to date. The callback is called once for each change,
+ * which can set or clear the pending bits of several vectors: a device that
+ * needs to know which bits changed has to compare the PBA with its own copy.
+ *
+ * @vfu_ctx: the libvfio-user context
+ * @pba: the PBA, laid out as in the BAR: the pending bit of vector n is bit
+ *       n % 64 of QWORD n / 64. Only valid during the call.
+ * @size: size of the PBA in bytes, as in the BAR: one bit for each entry of the
+ *        MSI-X table, rounded up to a QWORD
+ */
+typedef void (vfu_msix_pba_cb_t)(vfu_ctx_t *vfu_ctx, const void *pba,
+                                 size_t size);
+
+/**
+ * Set up the MSI-X PBA change callback. This callback is optional.
+ *
+ * @vfu_ctx: the libvfio-user context
+ * @cb: MSI-X PBA change callback, or NULL to remove it
+ *
+ * @returns 0 on success, -1 on error, sets errno.
+ */
+int
+vfu_setup_msix_pba_callback(vfu_ctx_t *vfu_ctx, vfu_msix_pba_cb_t *cb);
+
 typedef enum {
     VFU_MIGR_STATE_STOP,
     VFU_MIGR_STATE_RUNNING,
@@ -657,6 +693,17 @@ vfu_setup_device_migration_callbacks(vfu_ctx_t *vfu_ctx,
  *
  * libvfio-user takes care of using the correct IRQ type (IRQ index: INTx or
  * MSI/X), the caller only needs to specify the sub-index.
+ *
+ * If MSI-X is enabled and the MSI-X Function Mask is set in the MSI-X
+ * capability managed by the library (one added without VFU_CAP_FLAG_CALLBACK
+ * or VFU_CAP_FLAG_READONLY), the interrupt is not signalled: the library sets
+ * the vector's pending bit instead and returns 0, or fails with EINVAL if the
+ * MSI-X table has no entry for the vector. When the client clears the Function
+ * Mask with MSI-X enabled, the library signals the pending vectors and clears
+ * their pending bits; a vector that can't be signalled stays pending. A reset
+ * clears the pending bits. See
+ * vfu_setup_msix_pba_callback() to follow these changes. Per-vector masking in
+ * the MSI-X table is not handled by the library.
  *
  * @vfu_ctx: the libvfio-user context to trigger interrupt
  * @subindex: vector subindex to trigger interrupt on

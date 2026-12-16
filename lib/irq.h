@@ -47,6 +47,40 @@ handle_device_get_irq_info(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg);
 int
 handle_device_set_irqs(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg);
 
+/* Number of pending bits in a QWORD of the MSI-X Pending Bit Array (PBA). */
+#define MSIX_PBA_QWORD_BITS (sizeof(uint64_t) * CHAR_BIT)
+
+/*
+ * Size in bytes of the PBA of an MSI-X table with nr_vectors entries: one
+ * pending bit per vector, rounded up to a QWORD.
+ */
+#define MSIX_PBA_SIZE(nr_vectors) \
+    (ROUND_UP((size_t)(nr_vectors), MSIX_PBA_QWORD_BITS) / CHAR_BIT)
+
+/*
+ * Allocate the pending bits of the MSI-X capability managed by the library,
+ * whose table has nr_vectors entries. Called when the context is realized.
+ */
+int
+irqs_msix_alloc_pending(vfu_ctx_t *vfu_ctx, uint32_t nr_vectors);
+
+/*
+ * Signal the pending MSI-X vectors and clear their pending bits. A vector that
+ * can't be signalled stays pending. Called when the MSI-X Function Mask is
+ * cleared with MSI-X enabled. Only for the MSI-X capability managed by the
+ * library: vfu_ctx->pci_cap_msix_off must be >= 0.
+ */
+void
+irqs_msix_fire_pending(vfu_ctx_t *vfu_ctx);
+
+/*
+ * Clear the pending bits of the MSI-X vectors without signalling them. Called
+ * on reset. Only for the MSI-X capability managed by the library:
+ * vfu_ctx->pci_cap_msix_off must be >= 0.
+ */
+void
+irqs_msix_clear_pending(vfu_ctx_t *vfu_ctx);
+
 #endif /* LIB_VFIO_USER_IRQ_H */
 
 /* ex: set tabstop=4 shiftwidth=4 softtabstop=4 expandtab: */

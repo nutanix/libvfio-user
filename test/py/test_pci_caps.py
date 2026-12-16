@@ -60,6 +60,22 @@ def setup_pci_dev(config_space=True):
         assert ret == 0
 
 
+# The MSI-X capabilities added by the tests put the MSI-X table at offset 0 of
+# BAR0 and the PBA at this offset.
+MSIX_PBA_OFFSET = 2048
+
+
+def setup_msix_bar():
+    """
+    Sets up BAR0, where the MSI-X capabilities added by the tests put the
+    MSI-X table and PBA: vfu_realize_ctx() checks that they fit and don't
+    overlap.
+    """
+    ret = vfu_setup_region(ctx, index=VFU_PCI_DEV_BAR0_REGION_IDX, size=4096,
+                           flags=VFU_REGION_FLAG_RW | VFU_REGION_FLAG_MEM)
+    assert ret == 0
+
+
 def test_pci_cap_bad_flags():
     """Tests adding a PCI capability with bad VFU_CAP_FLAG_ flags."""
     setup_pci_dev()
@@ -458,12 +474,14 @@ def test_pci_cap_write_msi():
 
 def test_pci_cap_write_msix():
     setup_pci_dev()
+    setup_msix_bar()
 
     flags = PCI_MSIX_FLAGS_MASKALL | PCI_MSIX_FLAGS_ENABLE
     pos = vfu_pci_add_capability(ctx, pos=0, flags=0,
                                  data=struct.pack("ccHII",
                                                   to_byte(PCI_CAP_ID_MSIX),
-                                                  b'\0', 0, 0, 0))
+                                                  b'\0', 0, 0,
+                                                  MSIX_PBA_OFFSET))
     assert pos == cap_offsets[0]
 
     ret = vfu_realize_ctx(ctx)
@@ -496,7 +514,8 @@ def test_pci_cap_write_msix():
                  count=len(data), data=data)
     # read back entire MSI-X
     expected = to_bytes_le(PCI_CAP_ID_MSIX) + b'\x00' + \
-        to_bytes_le(flags, 2) + b'\x00\x00\x00\x00' + b'\x00\x00\x00\x00'
+        to_bytes_le(flags, 2) + b'\x00\x00\x00\x00' + \
+        to_bytes_le(MSIX_PBA_OFFSET, 4)
     payload = read_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
                           offset=offset, count=PCI_CAP_MSIX_SIZEOF)
     assert expected == payload
@@ -518,11 +537,13 @@ def test_pci_cap_write_msix_past_end(mock_pci_region_cb):
     and the rest goes to the config space callback.
     """
     setup_pci_dev()
+    setup_msix_bar()
 
     pos = vfu_pci_add_capability(ctx, pos=0, flags=0,
                                  data=struct.pack("ccHII",
                                                   to_byte(PCI_CAP_ID_MSIX),
-                                                  b'\0', 0, 0, 0))
+                                                  b'\0', 0, 0,
+                                                  MSIX_PBA_OFFSET))
     assert pos == cap_offsets[0]
 
     ret = vfu_realize_ctx(ctx)
@@ -605,6 +626,7 @@ def add_msi_msix_caps():
     per-vector masking capable, with pending bits set, and an MSI-X capability
     with a table size.
     """
+    setup_msix_bar()
     vfu_pci_add_capability(ctx, pos=0, flags=0,
                            data=struct.pack("<ccHIIHHII",
                                             to_byte(PCI_CAP_ID_MSI), b'\0',
@@ -613,7 +635,8 @@ def add_msi_msix_caps():
     vfu_pci_add_capability(ctx, pos=0, flags=0,
                            data=struct.pack("<ccHII",
                                             to_byte(PCI_CAP_ID_MSIX), b'\0',
-                                            MSIX_FLAGS_RO, 0, 0))
+                                            MSIX_FLAGS_RO, 0,
+                                            MSIX_PBA_OFFSET))
 
 
 def enable_msi_msix(client):

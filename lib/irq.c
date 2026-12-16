@@ -34,9 +34,11 @@
 #include <errno.h>
 #include <limits.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/eventfd.h>
 
 #include "irq.h"
+#include "pci.h"
 
 #define LM2VFIO_IRQT(type) (type - 1)
 
@@ -433,6 +435,133 @@ validate_irq_subindex(vfu_ctx_t *vfu_ctx, uint32_t subindex)
     return true;
 }
 
+/*
+ * Returns true if MSI-X is enabled and the MSI-X Function Mask is set in the
+ * MSI-X capability we manage.
+ */
+static bool
+msix_function_masked(vfu_ctx_t *vfu_ctx)
+{
+    struct msixcap *msix;
+
+    if (vfu_ctx->pci_cap_msix_off < 0) {
+        return false;
+    }
+
+    msix = (struct msixcap *)pci_config_space_ptr(vfu_ctx,
+                                                  vfu_ctx->pci_cap_msix_off);
+    return msix->mxc.mxe && msix->mxc.fm;
+}
+
+static bool
+msix_pending(vfu_ctx_t *vfu_ctx, uint32_t vector)
+{
+    return vfu_ctx->irqs->msix_pba[vector / MSIX_PBA_QWORD_BITS] &
+           (1ULL << (vector % MSIX_PBA_QWORD_BITS));
+}
+
+static void
+msix_set_pending(vfu_ctx_t *vfu_ctx, uint32_t vector, bool pending)
+{
+    uint64_t *qword = &vfu_ctx->irqs->msix_pba[vector / MSIX_PBA_QWORD_BITS];
+    uint64_t bit = 1ULL << (vector % MSIX_PBA_QWORD_BITS);
+
+    if (pending) {
+        *qword |= bit;
+    } else {
+        *qword &= ~bit;
+    }
+}
+
+/* Tell the device that the PBA has changed. */
+static void
+msix_pba_changed(vfu_ctx_t *vfu_ctx)
+{
+    if (vfu_ctx->msix_pba_cb != NULL) {
+        vfu_ctx->msix_pba_cb(vfu_ctx, vfu_ctx->irqs->msix_pba,
+                             MSIX_PBA_SIZE(vfu_ctx->irqs->msix_nr_vectors));
+    }
+}
+
+int
+irqs_msix_alloc_pending(vfu_ctx_t *vfu_ctx, uint32_t nr_vectors)
+{
+    assert(vfu_ctx != NULL);
+    assert(vfu_ctx->irqs != NULL);
+    assert(nr_vectors > 0);
+
+    /* vfu_realize_ctx() may be called again after failing. */
+    free(vfu_ctx->irqs->msix_pba);
+
+    vfu_ctx->irqs->msix_pba = calloc(1, MSIX_PBA_SIZE(nr_vectors));
+    if (vfu_ctx->irqs->msix_pba == NULL) {
+        return -1;
+    }
+    vfu_ctx->irqs->msix_nr_vectors = nr_vectors;
+
+    return 0;
+}
+
+void
+irqs_msix_fire_pending(vfu_ctx_t *vfu_ctx)
+{
+    bool changed = false;
+    uint32_t i;
+
+    assert(vfu_ctx != NULL);
+    assert(vfu_ctx->pci_cap_msix_off >= 0);
+    assert(vfu_ctx->irqs->msix_pba != NULL);
+
+    for (i = 0; i < vfu_ctx->irqs->msix_nr_vectors; i++) {
+        if (!msix_pending(vfu_ctx, i)) {
+            continue;
+        }
+
+        /* vfu_irq_trigger() makes only valid subindexes pending. */
+        assert(i < vfu_ctx->irqs->max_ivs);
+
+        if (vfu_ctx->irqs->efds[i] == -1) {
+            vfu_log(vfu_ctx, LOG_ERR, "no fd for pending interrupt %u", i);
+            continue;
+        }
+
+        vfu_log(vfu_ctx, LOG_DEBUG, "signal pending MSI-X vector %u", i);
+        if (eventfd_write(vfu_ctx->irqs->efds[i], 1) == -1) {
+            vfu_log(vfu_ctx, LOG_ERR, "failed to signal interrupt %u: %m", i);
+            continue;
+        }
+
+        /* The message has been sent. */
+        msix_set_pending(vfu_ctx, i, false);
+        changed = true;
+    }
+
+    if (changed) {
+        msix_pba_changed(vfu_ctx);
+    }
+}
+
+void
+irqs_msix_clear_pending(vfu_ctx_t *vfu_ctx)
+{
+    size_t size;
+    size_t i;
+
+    assert(vfu_ctx != NULL);
+    assert(vfu_ctx->pci_cap_msix_off >= 0);
+    assert(vfu_ctx->irqs->msix_pba != NULL);
+
+    size = MSIX_PBA_SIZE(vfu_ctx->irqs->msix_nr_vectors);
+
+    for (i = 0; i < size / sizeof(uint64_t); i++) {
+        if (vfu_ctx->irqs->msix_pba[i] != 0) {
+            memset(vfu_ctx->irqs->msix_pba, 0, size);
+            msix_pba_changed(vfu_ctx);
+            return;
+        }
+    }
+}
+
 EXPORT int
 vfu_irq_trigger(vfu_ctx_t *vfu_ctx, uint32_t subindex)
 {
@@ -447,6 +576,29 @@ vfu_irq_trigger(vfu_ctx_t *vfu_ctx, uint32_t subindex)
     if (vfu_ctx->irqs->efds[subindex] == -1) {
         vfu_log(vfu_ctx, LOG_ERR, "no fd for interrupt %d", subindex);
         return ERROR_INT(ENOENT);
+    }
+
+    /*
+     * PCI Local Bus Specification 3.0, "Per-vector Masking and Function
+     * Masking": while a vector is masked the function must not send its
+     * message but set its pending bit instead, and send the message once the
+     * vector is unmasked.
+     */
+    if (msix_function_masked(vfu_ctx)) {
+        if (subindex >= vfu_ctx->irqs->msix_nr_vectors) {
+            vfu_log(vfu_ctx, LOG_ERR, "MSI-X vector %u is not in the MSI-X "
+                    "table of %u entries", subindex,
+                    vfu_ctx->irqs->msix_nr_vectors);
+            return ERROR_INT(EINVAL);
+        }
+
+        vfu_log(vfu_ctx, LOG_DEBUG, "MSI-X function masked, vector %u pending",
+                subindex);
+        if (!msix_pending(vfu_ctx, subindex)) {
+            msix_set_pending(vfu_ctx, subindex, true);
+            msix_pba_changed(vfu_ctx);
+        }
+        return 0;
     }
 
     return eventfd_write(vfu_ctx->irqs->efds[subindex], val);
