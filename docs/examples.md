@@ -115,6 +115,11 @@ Pass `-v` for more verbose output (up to `-vvvv` for full debug logging).
  - No migration state support
  - No memory mapping support
 
+Test example:
+```
+test/test-vfio-user-proxy/test-vfio-user-proxy.sh
+```
+More info in [Testing](testing.md#vfio-user-proxy-test).
 
 shadow_ioeventfd_server
 -----------------------
