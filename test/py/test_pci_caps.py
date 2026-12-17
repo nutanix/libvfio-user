@@ -117,6 +117,45 @@ def test_pci_cap_add_after_realize(realize, expected_pos):
         assert c.get_errno() == errno.EINVAL
 
 
+MSI_CAP = struct.pack("ccHIIIII", to_byte(PCI_CAP_ID_MSI), b'\0', 0, 0, 0, 0,
+                      0, 0)
+MSIX_CAP = struct.pack("ccHII", to_byte(PCI_CAP_ID_MSIX), b'\0', 0, 0, 0)
+
+
+@pytest.mark.parametrize("cap, other", [(MSI_CAP, MSIX_CAP),
+                                        (MSIX_CAP, MSI_CAP)],
+                         ids=["MSI", "MSI-X"])
+def test_pci_cap_add_second_msi_msix(cap, other):
+    """
+    Tests that a second MSI or MSI-X capability is refused, and that a
+    function can still have one of each: the PCI Local Bus Specification 3.0,
+    6.8.1 and 6.8.2, prohibits more than one MSI and more than one MSI-X
+    capability structure per function.
+    """
+    setup_pci_dev()
+
+    pos = vfu_pci_add_capability(ctx, pos=0, flags=0, data=cap)
+    assert pos == PCI_STD_HEADER_SIZEOF
+
+    # at the next free offset, or at a fixed one
+    for at in (0, 0x80):
+        pos = vfu_pci_add_capability(ctx, pos=at, flags=0, data=cap)
+        assert pos == -1
+        assert c.get_errno() == errno.EEXIST
+
+    other_pos = vfu_pci_add_capability(ctx, pos=0, flags=0, data=other)
+    assert other_pos == PCI_STD_HEADER_SIZEOF + len(cap)
+
+    ret = vfu_realize_ctx(ctx)
+    assert ret == 0
+
+    expected = ((cap[0], PCI_STD_HEADER_SIZEOF), (other[0], other_pos))
+    for cap_id, at in expected:
+        offset = vfu_pci_find_capability(ctx, False, cap_id)
+        assert offset == at
+        assert vfu_pci_find_next_capability(ctx, False, offset, cap_id) == 0
+
+
 def __pci_region_cb(ctx, buf, count, offset, is_write):
     if not is_write:
         return read_pci_cfg_space(ctx, buf, count, offset)

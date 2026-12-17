@@ -495,6 +495,23 @@ cap_find_by_offset(vfu_ctx_t *vfu_ctx, loff_t offset, size_t count)
     return NULL;
 }
 
+/*
+ * Return the standard capability with ID @id added with
+ * vfu_pci_add_capability(), or NULL if there isn't one.
+ */
+static struct pci_cap *
+cap_find_by_id(vfu_ctx_t *vfu_ctx, uint16_t id)
+{
+    size_t i;
+
+    for (i = 0; i < vfu_ctx->pci.nr_caps; i++) {
+        if (vfu_ctx->pci.caps[i].id == id) {
+            return &vfu_ctx->pci.caps[i];
+        }
+    }
+    return NULL;
+}
+
 void
 reset_msi_msix(vfu_ctx_t *vfu_ctx)
 {
@@ -804,10 +821,30 @@ vfu_pci_add_capability(vfu_ctx_t *vfu_ctx, size_t pos, int flags, void *data)
             cap.cb = cap_write_px;
             break;
         case PCI_CAP_ID_MSI:
+            /*
+             * PCI Local Bus Specification 3.0, 6.8.1: "More than one MSI
+             * capability structure per function is prohibited, but a
+             * function is permitted to have both an MSI and an MSI-X
+             * capability structure."
+             */
+            if (cap_find_by_id(vfu_ctx, PCI_CAP_ID_MSI) != NULL) {
+                vfu_log(vfu_ctx, LOG_ERR, "MSI capability already added");
+                return ERROR_INT(EEXIST);
+            }
             cap.name = "MSI";
             cap.cb = cap_write_msi;
             break;
         case PCI_CAP_ID_MSIX:
+            /*
+             * PCI Local Bus Specification 3.0, 6.8.2: "More than one MSI-X
+             * capability structure per function is prohibited, but a
+             * function is permitted to have both an MSI and an MSI-X
+             * capability structure."
+             */
+            if (cap_find_by_id(vfu_ctx, PCI_CAP_ID_MSIX) != NULL) {
+                vfu_log(vfu_ctx, LOG_ERR, "MSI-X capability already added");
+                return ERROR_INT(EEXIST);
+            }
             cap.name = "MSI-X";
             cap.cb = cap_write_msix;
             break;
