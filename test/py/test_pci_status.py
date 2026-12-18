@@ -49,16 +49,8 @@ def teardown_function(function):
     vfu_destroy_ctx(ctx)
 
 
-def read_status(sock):
-    payload = read_region(
-        ctx,
-        sock,
-        VFU_PCI_DEV_CFG_REGION_IDX,
-        offset=PCI_STATUS,
-        count=2
-    )
-
-    return struct.unpack("<H", payload)[0]
+def read_status(client):
+    return client.cfg_read(ctx, PCI_STATUS, 2)
 
 
 def test_pci_status_rw1c():
@@ -102,29 +94,19 @@ def test_pci_status_rw1c():
     # Seed every RW1C bit plus a read-only bit (CAP_LIST) directly.
     write_pci_cfg_space(ctx, struct.pack("<H", all_rw1c | PCI_STATUS_CAP_LIST),
                         2, PCI_STATUS)
-    assert read_status(client.sock) == all_rw1c | PCI_STATUS_CAP_LIST
+    assert read_status(client) == all_rw1c | PCI_STATUS_CAP_LIST
 
     # Writing 0 must clear nothing.
-    write_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
-                 offset=PCI_STATUS, count=2, data=struct.pack("<H", 0))
-    assert read_status(client.sock) == all_rw1c | PCI_STATUS_CAP_LIST
+    client.cfg_write(ctx, PCI_STATUS, 0, 2)
+    assert read_status(client) == all_rw1c | PCI_STATUS_CAP_LIST
 
     # Writing 1 clears that bit only; the RO CAP_LIST bit must survive.
     remaining = all_rw1c
     for bit in rw1c_bits:
-        write_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
-                     offset=PCI_STATUS, count=2, data=struct.pack("<H", bit))
+        client.cfg_write(ctx, PCI_STATUS, bit, 2)
         remaining &= ~bit
-        assert read_status(client.sock) == remaining | PCI_STATUS_CAP_LIST
+        assert read_status(client) == remaining | PCI_STATUS_CAP_LIST
 
     # Writing 1 to a read-only bit must have no effect.
-    write_region(
-        ctx,
-        client.sock,
-        VFU_PCI_DEV_CFG_REGION_IDX,
-        offset=PCI_STATUS,
-        count=2,
-        data=struct.pack(
-            "<H",
-            PCI_STATUS_CAP_LIST))
-    assert read_status(client.sock) == PCI_STATUS_CAP_LIST
+    client.cfg_write(ctx, PCI_STATUS, PCI_STATUS_CAP_LIST, 2)
+    assert read_status(client) == PCI_STATUS_CAP_LIST

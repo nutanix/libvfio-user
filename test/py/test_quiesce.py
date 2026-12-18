@@ -240,9 +240,7 @@ def test_flr(mock_quiesce, mock_reset):
 
     # iflr
     offset = PCI_STD_HEADER_SIZEOF + 8
-    data = b'\x00\x80'
-    write_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX, offset=offset,
-                 count=len(data), data=data)
+    client.cfg_write(ctx, offset, PCI_EXP_DEVCTL_BCR_FLR, 2)
 
     mock_quiesce.assert_called_with(ctx)
     mock_reset.assert_called_once_with(ctx, VFU_RESET_PCI_FLR)
