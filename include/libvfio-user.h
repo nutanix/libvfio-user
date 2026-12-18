@@ -131,6 +131,10 @@ vfu_create_ctx(vfu_trans_t trans, const char *path,
  * register a reset callback via vfu_setup_device_reset_cb()
  * before realization, otherwise realization fails with EINVAL.
  *
+ * If realization fails, the context must not be used again, other than to
+ * destroy it with vfu_destroy_ctx(): in particular, vfu_realize_ctx() must not
+ * be called on it again.
+ *
  * @returns: 0 on success, -1 on error. Sets errno.
  */
 int
