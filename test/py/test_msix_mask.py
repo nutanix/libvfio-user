@@ -81,17 +81,27 @@ def setup_function(function):
 
     # an eventfd for each interrupt
     efds = [eventfd(flags=EFD_NONBLOCK) for _ in range(MSIX_NR_IRQS)]
-    payload = vfio_irq_set(argsz=len(vfio_irq_set()),
-                           flags=VFIO_IRQ_SET_ACTION_TRIGGER |
-                           VFIO_IRQ_SET_DATA_EVENTFD,
-                           index=VFU_DEV_MSIX_IRQ, start=0, count=len(efds))
-    msg(ctx, client.sock, VFIO_USER_DEVICE_SET_IRQS, payload, fds=efds)
+    set_msix_eventfds(efds)
 
 
 def teardown_function(function):
     vfu_destroy_ctx(ctx)
     for fd in efds:
         os.close(fd)
+
+
+def set_msix_eventfds(fds):
+    """
+    Sets up the given eventfds for the MSI-X interrupts, or, without any,
+    tears down the MSI-X eventfds, as QEMU does when it disables MSI-X.
+    """
+    if fds:
+        flags = VFIO_IRQ_SET_ACTION_TRIGGER | VFIO_IRQ_SET_DATA_EVENTFD
+    else:
+        flags = VFIO_IRQ_SET_ACTION_TRIGGER | VFIO_IRQ_SET_DATA_NONE
+    payload = vfio_irq_set(argsz=len(vfio_irq_set()), flags=flags,
+                           index=VFU_DEV_MSIX_IRQ, start=0, count=len(fds))
+    msg(ctx, client.sock, VFIO_USER_DEVICE_SET_IRQS, payload, fds=fds)
 
 
 def set_msix_flags(flags):
@@ -198,11 +208,11 @@ def test_msix_function_mask_no_callback():
     assert signalled(7) == 1
 
 
-def test_msix_function_mask_vector_not_in_table():
+def test_msix_vector_not_in_table():
     """
-    Tests that triggering a vector that has no entry in the MSI-X table while
-    the function is masked fails with EINVAL, and that the vector is signalled
-    as before while the function isn't masked.
+    Tests that triggering a vector that has no entry in the MSI-X table fails
+    with EINVAL while MSI-X is enabled, whether or not the function is masked,
+    and that the vector is signalled as before while MSI-X is disabled.
     """
     vector = MSIX_NR_VECTORS + 4
 
@@ -212,8 +222,15 @@ def test_msix_function_mask_vector_not_in_table():
     assert c.get_errno() == errno.EINVAL
     assert signalled(vector) == 0
 
-    # function unmasked: the vector is signalled
+    # function unmasked: there is no MSI-X table entry either
     set_msix_flags(PCI_MSIX_FLAGS_ENABLE)
+    assert vfu_irq_trigger(ctx, vector) == -1
+    assert c.get_errno() == errno.EINVAL
+    assert signalled(vector) == 0
+
+    # MSI-X disabled: the vectors are used for INTx or MSI, the vector is
+    # signalled
+    set_msix_flags(0)
     assert vfu_irq_trigger(ctx, vector) == 0
     assert signalled(vector) == 1
 
@@ -277,10 +294,14 @@ def test_msix_unmask_signal_fails(mock_msix_pba):
     # EAGAIN
     os.write(efds[6], struct.pack("Q", EVENTFD_MAX))
 
-    # unmask: signalling fails, so the vector stays pending
+    # unmask: signalling fails, so the vector stays pending and the PBA
+    # doesn't change
     mock_msix_pba.reset_mock()
     set_msix_flags(PCI_MSIX_FLAGS_ENABLE)
     mock_msix_pba.assert_not_called()
+
+    # nothing was added to the counter, it still holds what we wrote above;
+    # read it, so that the next signal fits
     assert signalled(6) == EVENTFD_MAX
 
     # mask and unmask again: the vector is signalled and no longer pending
@@ -317,5 +338,77 @@ def test_msix_reset_clears_pending(mock_msix_pba, mock_reset):
     # nothing is left pending
     set_msix_flags(PCI_MSIX_FLAGS_ENABLE)
     assert signalled(2) == 0
+
+
+@patch("libvfio_user.msix_pba")
+def test_msix_pending_signalled_when_eventfd_set(mock_msix_pba):
+    """
+    Tests that a pending vector that has no eventfd when MSI-X is enabled with
+    the function unmasked stays pending, and is signalled once the client sets
+    up its eventfd: QEMU tears down the eventfds when MSI-X is disabled, and
+    sets them up again only after the config write that enables MSI-X.
+    """
+    assert vfu_setup_msix_pba_callback(ctx) == 0
+
+    # make vector 4 pending, then disable MSI-X and tear down the eventfds
+    set_msix_flags(PCI_MSIX_FLAGS_ENABLE | PCI_MSIX_FLAGS_MASKALL)
+    assert vfu_irq_trigger(ctx, 4) == 0
+    mock_msix_pba.assert_called_once_with(ctx, pba(4))
+    set_msix_flags(0)
+    set_msix_eventfds([])
+
+    # eventfds set up while MSI-X is disabled: the vector stays pending
+    mock_msix_pba.reset_mock()
+    set_msix_eventfds(efds)
+    set_msix_eventfds([])
+    assert signalled(4) == 0
+    mock_msix_pba.assert_not_called()
+
+    # enable MSI-X with the function unmasked: there is no eventfd to signal,
+    # so the vector stays pending
+    set_msix_flags(PCI_MSIX_FLAGS_ENABLE)
+    mock_msix_pba.assert_not_called()
+
+    # the eventfds are set up: the vector is signalled and no longer pending
+    set_msix_eventfds(efds)
+    assert signalled(4) == 1
+    mock_msix_pba.assert_called_once_with(ctx, pba())
+    for vector in range(MSIX_NR_IRQS):
+        assert signalled(vector) == 0
+
+
+@patch("libvfio_user.msix_pba")
+def test_msix_function_mask_no_eventfd(mock_msix_pba):
+    """
+    Tests that a vector triggered while the function is masked is left pending
+    even if it has no eventfd yet, and is signalled once it has one and the
+    function is unmasked; and that without an eventfd a trigger still fails
+    with ENOENT while the function isn't masked.
+    """
+    assert vfu_setup_msix_pba_callback(ctx) == 0
+    set_msix_eventfds([])
+
+    # function unmasked, no eventfd: the trigger fails as before
+    set_msix_flags(PCI_MSIX_FLAGS_ENABLE)
+    assert vfu_irq_trigger(ctx, 2) == -1
+    assert c.get_errno() == errno.ENOENT
+    mock_msix_pba.assert_not_called()
+
+    # function masked, no eventfd: the vector is left pending
+    set_msix_flags(PCI_MSIX_FLAGS_ENABLE | PCI_MSIX_FLAGS_MASKALL)
+    assert vfu_irq_trigger(ctx, 2) == 0
+    mock_msix_pba.assert_called_once_with(ctx, pba(2))
+
+    # the eventfds are set up while the function is masked: nothing is
+    # signalled yet
+    mock_msix_pba.reset_mock()
+    set_msix_eventfds(efds)
+    assert signalled(2) == 0
+    mock_msix_pba.assert_not_called()
+
+    # unmask: the vector is signalled and no longer pending
+    set_msix_flags(PCI_MSIX_FLAGS_ENABLE)
+    assert signalled(2) == 1
+    mock_msix_pba.assert_called_once_with(ctx, pba())
 
 # ex: set tabstop=4 shiftwidth=4 softtabstop=4 expandtab:

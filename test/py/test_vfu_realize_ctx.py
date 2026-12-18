@@ -29,6 +29,7 @@
 
 import errno
 import pytest
+import tempfile
 from libvfio_user import *
 
 
@@ -339,3 +340,80 @@ def test_vfu_realize_ctx_msix_bar_bad_unmanaged(flags):
     ret, err = realize_with_msix(8, 1, 0, 0, 2048, flags=flags)
     assert ret == -1
     assert err == errno.EINVAL
+
+
+MSIX_MMAP_BAR_SIZE = 4 * PAGE_SIZE
+MSIX_MMAP_PBA_OFFSET = 2 * PAGE_SIZE
+
+
+def realize_with_mappable_msix_bar(mmap_areas, flags=0):
+    """
+    Sets up BAR0 of four pages, mappable as a whole if mmap_areas is "all",
+    otherwise with the given sparse mmap areas, adds an MSI-X capability with
+    8 vectors whose table is at offset 0 of BAR0 and whose PBA starts the
+    third page, and returns what vfu_realize_ctx() returns along with errno.
+    """
+    ctx = vfu_create_ctx()
+    assert ctx is not None
+    f = tempfile.TemporaryFile()
+    f.truncate(MSIX_MMAP_BAR_SIZE)
+
+    try:
+        assert vfu_pci_init(ctx) == 0
+        if mmap_areas == "all":
+            mmap_areas = None
+        assert vfu_setup_region(ctx, index=VFU_PCI_DEV_BAR0_REGION_IDX,
+                                size=MSIX_MMAP_BAR_SIZE,
+                                flags=(VFU_REGION_FLAG_RW
+                                       | VFU_REGION_FLAG_MEM),
+                                mmap_areas=mmap_areas, fd=f.fileno()) == 0
+        if flags & VFU_CAP_FLAG_CALLBACK:
+            assert vfu_setup_region(ctx, index=VFU_PCI_DEV_CFG_REGION_IDX,
+                                    size=PCI_CFG_SPACE_SIZE,
+                                    flags=VFU_REGION_FLAG_RW) == 0
+        pos = vfu_pci_add_capability(ctx, pos=0, flags=flags,
+                                     data=struct.pack("<ccHII",
+                                                      to_byte(PCI_CAP_ID_MSIX),
+                                                      b'\0', 7, 0,
+                                                      MSIX_MMAP_PBA_OFFSET))
+        assert pos == PCI_STD_HEADER_SIZEOF
+
+        ret = vfu_realize_ctx(ctx)
+        return ret, c.get_errno()
+    finally:
+        vfu_destroy_ctx(ctx)
+        f.close()
+
+
+@pytest.mark.parametrize("mmap_areas", [
+    "all",
+    # the PBA's page
+    [(2 * PAGE_SIZE, PAGE_SIZE)],
+    # the second and third pages
+    [(PAGE_SIZE, 2 * PAGE_SIZE)],
+    # the pages before and after the PBA's page
+    [(PAGE_SIZE, PAGE_SIZE), (3 * PAGE_SIZE, PAGE_SIZE)],
+    # the MSI-X table's page
+    [(0, PAGE_SIZE)],
+])
+def test_vfu_realize_ctx_msix_pba_mappable(mmap_areas):
+    """
+    Tests that realization fails with EINVAL when the BAR that holds the PBA of
+    the MSI-X capability the library manages has a file descriptor, whatever
+    its mmap areas are: the client can map any part of the file descriptor, so
+    the guest could write to the PBA without the library seeing it.
+    """
+    ret, err = realize_with_mappable_msix_bar(mmap_areas)
+    assert ret == -1
+    assert err == errno.EINVAL
+
+
+@pytest.mark.parametrize("flags", [VFU_CAP_FLAG_CALLBACK,
+                                   VFU_CAP_FLAG_READONLY])
+def test_vfu_realize_ctx_msix_pba_mappable_unmanaged(flags):
+    """
+    Tests that the PBA of an MSI-X capability the library doesn't manage may
+    be mappable: the library keeps no pending bits for it.
+    """
+    ret, _ = realize_with_mappable_msix_bar("all", flags=flags)
+    assert ret == 0

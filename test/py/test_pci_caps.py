@@ -135,7 +135,8 @@ def test_pci_cap_add_after_realize(realize, expected_pos):
 
 MSI_CAP = struct.pack("ccHIIIII", to_byte(PCI_CAP_ID_MSI), b'\0', 0, 0, 0, 0,
                       0, 0)
-MSIX_CAP = struct.pack("ccHII", to_byte(PCI_CAP_ID_MSIX), b'\0', 0, 0, 0)
+MSIX_CAP = struct.pack("ccHII", to_byte(PCI_CAP_ID_MSIX), b'\0', 0, 0,
+                       MSIX_PBA_OFFSET)
 
 
 @pytest.mark.parametrize("cap, other", [(MSI_CAP, MSIX_CAP),
@@ -149,6 +150,7 @@ def test_pci_cap_add_second_msi_msix(cap, other):
     capability structure per function.
     """
     setup_pci_dev()
+    setup_msix_bar()
 
     pos = vfu_pci_add_capability(ctx, pos=0, flags=0, data=cap)
     assert pos == PCI_STD_HEADER_SIZEOF

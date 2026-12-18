@@ -262,13 +262,13 @@ cap_write_msix(vfu_ctx_t *vfu_ctx, struct pci_cap *cap, char *buf,
     }
 
     /*
-     * Send the messages of the vectors triggered while masked. The library
-     * keeps pending bits only for the MSI-X capability at pci_cap_msix_off,
-     * and only once the context is realized: see pci_caps_realize_msix().
-     * Disabling MSI-X leaves the pending bits alone, as QEMU does.
+     * Send the messages of the vectors triggered while masked. There is only
+     * one MSI-X capability, and the library keeps its pending bits once the
+     * context is realized: see pci_caps_realize_msix(). Disabling MSI-X leaves
+     * the pending bits alone, as QEMU does.
      */
     if (!was_unmasked && msix->mxc.mxe && !msix->mxc.fm &&
-        (ssize_t)cap->off == vfu_ctx->pci_cap_msix_off) {
+        vfu_ctx->pci_cap_msix_off >= 0) {
         irqs_msix_fire_pending(vfu_ctx);
     }
 
@@ -621,6 +621,17 @@ msix_check_bar(vfu_ctx_t *vfu_ctx, const char *what, unsigned int bir,
     return 0;
 }
 
+/*
+ * Returns true if the BAR with index @bir has a file descriptor, that is if
+ * the client can memory map it. The client can map any part of the file
+ * descriptor, whatever the mmap areas of the BAR say.
+ */
+static bool
+bar_mappable(vfu_ctx_t *vfu_ctx, unsigned int bir)
+{
+    return vfu_ctx->reg_info[VFU_PCI_DEV_BAR0_REGION_IDX + bir].fd != -1;
+}
+
 int
 pci_caps_realize_msix(vfu_ctx_t *vfu_ctx)
 {
@@ -628,17 +639,14 @@ pci_caps_realize_msix(vfu_ctx_t *vfu_ctx)
     struct msixcap *msix;
     struct pci_cap *cap;
     uint32_t nr_vectors;
-    size_t off;
 
     vfu_ctx->pci_cap_msix_off = -1;
 
-    off = vfu_pci_find_capability(vfu_ctx, false, PCI_CAP_ID_MSIX);
-    if (off == 0) {
-        return 0;
-    }
-
-    /* Not added with vfu_pci_add_capability(): the library doesn't know it. */
-    cap = cap_find_by_offset(vfu_ctx, off, 1);
+    /*
+     * vfu_pci_add_capability() allows only one MSI-X capability. One that the
+     * device put in its own config space isn't known to the library.
+     */
+    cap = cap_find_by_id(vfu_ctx, PCI_CAP_ID_MSIX);
     if (cap == NULL) {
         return 0;
     }
@@ -673,6 +681,17 @@ pci_caps_realize_msix(vfu_ctx_t *vfu_ctx)
     /* The library doesn't manage the state of these capabilities. */
     if (cap->flags & (VFU_CAP_FLAG_CALLBACK | VFU_CAP_FLAG_READONLY)) {
         return 0;
+    }
+
+    /*
+     * The library keeps the pending bits, and the PBA is read-only: the guest
+     * must not be able to write to it through a mapping of the BAR, where the
+     * library wouldn't see it.
+     */
+    if (bar_mappable(vfu_ctx, msix->mpba.pbir)) {
+        vfu_log(vfu_ctx, LOG_ERR, "MSI-X PBA is in BAR%u, which has a file "
+                "descriptor, so the client can map the PBA", msix->mpba.pbir);
+        return ERROR_INT(EINVAL);
     }
 
     if (irqs_msix_alloc_pending(vfu_ctx, nr_vectors) != 0) {

@@ -67,8 +67,9 @@ irqs_msix_alloc_pending(vfu_ctx_t *vfu_ctx, uint32_t nr_vectors);
 /*
  * Signal the pending MSI-X vectors and clear their pending bits. A vector that
  * can't be signalled stays pending. Called when the MSI-X Function Mask is
- * cleared with MSI-X enabled. Only for the MSI-X capability managed by the
- * library: vfu_ctx->pci_cap_msix_off must be >= 0.
+ * cleared with MSI-X enabled, and when the client sets up MSI-X eventfds while
+ * MSI-X is enabled and the function is unmasked. Only for the MSI-X capability
+ * managed by the library: vfu_ctx->pci_cap_msix_off must be >= 0.
  */
 void
 irqs_msix_fire_pending(vfu_ctx_t *vfu_ctx);

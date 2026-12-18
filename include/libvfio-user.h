@@ -134,7 +134,11 @@ vfu_create_ctx(vfu_trans_t trans, const char *path,
  * If there is an MSI-X capability, the BARs named by its Table BIR and PBA BIR
  * must have been set up with vfu_setup_region(), large enough to hold the MSI-X
  * table and the PBA at the offsets the capability gives, and the table and the
- * PBA must not overlap, otherwise realization fails with EINVAL.
+ * PBA must not overlap, otherwise realization fails with EINVAL. If the
+ * library manages the MSI-X capability (it was added without
+ * VFU_CAP_FLAG_CALLBACK or VFU_CAP_FLAG_READONLY), the BAR that holds the PBA
+ * must not have a file descriptor either: the client can memory map any part of
+ * it, so the guest could write to the PBA without the library seeing it.
  *
  * If realization fails, the context must not be used again, other than to
  * destroy it with vfu_destroy_ctx(): in particular, vfu_realize_ctx() must not
@@ -694,16 +698,19 @@ vfu_setup_device_migration_callbacks(vfu_ctx_t *vfu_ctx,
  * libvfio-user takes care of using the correct IRQ type (IRQ index: INTx or
  * MSI/X), the caller only needs to specify the sub-index.
  *
- * If MSI-X is enabled and the MSI-X Function Mask is set in the MSI-X
- * capability managed by the library (one added without VFU_CAP_FLAG_CALLBACK
- * or VFU_CAP_FLAG_READONLY), the interrupt is not signalled: the library sets
- * the vector's pending bit instead and returns 0, or fails with EINVAL if the
- * MSI-X table has no entry for the vector. When the client clears the Function
- * Mask with MSI-X enabled, the library signals the pending vectors and clears
- * their pending bits; a vector that can't be signalled stays pending. A reset
- * clears the pending bits. See
- * vfu_setup_msix_pba_callback() to follow these changes. Per-vector masking in
- * the MSI-X table is not handled by the library.
+ * For the MSI-X capability managed by the library (one added without
+ * VFU_CAP_FLAG_CALLBACK or VFU_CAP_FLAG_READONLY), the call fails with EINVAL
+ * while MSI-X is enabled if the MSI-X table has no entry for the vector. If the
+ * MSI-X Function Mask is also set, the interrupt is not signalled: the library
+ * sets the vector's pending bit instead and returns 0, even if the client
+ * hasn't set up an eventfd for the vector yet. When the client clears the
+ * Function Mask with MSI-X enabled, the library signals the pending vectors and
+ * clears their pending bits. A vector that can't be signalled then, for example
+ * because it has no eventfd yet, stays pending, and is signalled once the
+ * client sets up its eventfd while MSI-X is enabled and the function is
+ * unmasked. A reset clears the pending bits. See vfu_setup_msix_pba_callback()
+ * to follow these changes. Per-vector masking in the MSI-X table is not handled
+ * by the library.
  *
  * @vfu_ctx: the libvfio-user context to trigger interrupt
  * @subindex: vector subindex to trigger interrupt on
