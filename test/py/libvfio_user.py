@@ -849,22 +849,25 @@ class Client:
         # notice client closed connection
         vfu_run_ctx(ctx, errno.ENOTCONN)
 
-    def cfg_write(self, ctx, offset, value, count):
+    def cfg_write(self, ctx, offset, value, count, expect=0):
         """
         Writes value, as count little-endian bytes, to PCI config space at
-        offset.
+        offset. expect is the errno the server must reply with.
         """
         data = to_bytes_le(value, count)
         write_region(ctx, self.sock, VFU_PCI_DEV_CFG_REGION_IDX,
-                     offset=offset, count=count, data=data)
+                     offset=offset, count=count, data=data, expect=expect)
 
-    def cfg_read(self, ctx, offset, count):
+    def cfg_read(self, ctx, offset, count, expect=0):
         """
         Reads count bytes from PCI config space at offset and returns them as a
-        little-endian integer.
+        little-endian integer. expect is the errno the server must reply with;
+        if it is not 0 there is no data, and None is returned.
         """
         payload = read_region(ctx, self.sock, VFU_PCI_DEV_CFG_REGION_IDX,
-                              offset=offset, count=count)
+                              offset=offset, count=count, expect=expect)
+        if expect != 0:
+            return None
         return int.from_bytes(payload, "little")
 
 
