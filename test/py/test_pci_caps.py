@@ -171,14 +171,14 @@ def test_add_caps(mock_pci_region_cb):
 
     client = connect_client(ctx)
 
-    __test_pci_cap_write_hdr(client.sock)
-    __test_pci_cap_readonly(client.sock)
+    __test_pci_cap_write_hdr(client)
+    __test_pci_cap_readonly(client)
     # FIXME assignment to PCI config space from callback is ignored
     # Ideally we should ignore this test via pytest command line but this isn't
     # and individual test, and making it one requires a bit of effort.
     if not is_32bit():
         __test_pci_cap_callback(client.sock)
-    __test_pci_cap_write_pmcs(client.sock)
+    __test_pci_cap_write_pmcs(client)
 
 
 def __test_find_caps():
@@ -240,25 +240,21 @@ def __test_find_caps():
     assert c.get_errno() == errno.ENOENT
 
 
-def __test_pci_cap_write_hdr(sock):
+def __test_pci_cap_write_hdr(client):
     # offset of struct cap_hdr
     offset = cap_offsets[0]
-    data = b'\x01'
-    write_region(ctx, sock, VFU_PCI_DEV_CFG_REGION_IDX, offset=offset,
-                 count=len(data), data=data, expect=errno.EPERM)
+    client.cfg_write(ctx, offset, 0x01, 1, expect=errno.EPERM)
 
 
-def __test_pci_cap_readonly(sock):
+def __test_pci_cap_readonly(client):
     # start of vendor payload
     offset = cap_offsets[1] + 2
-    data = b'\x01'
-    write_region(ctx, sock, VFU_PCI_DEV_CFG_REGION_IDX, offset=offset,
-                 count=len(data), data=data, expect=errno.EPERM)
+    client.cfg_write(ctx, offset, 0x01, 1, expect=errno.EPERM)
 
     # offsetof(struct vsc, data)
     offset = cap_offsets[1] + 3
-    payload = read_region(ctx, sock, VFU_PCI_DEV_CFG_REGION_IDX, offset=offset,
-                          count=3)
+    payload = read_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
+                          offset=offset, count=3)
     assert payload == b'abc'
 
 
@@ -279,55 +275,39 @@ def __test_pci_cap_callback(sock):
     assert payload == data
 
 
-def __test_pci_cap_write_pmcs(sock):
+def __test_pci_cap_write_pmcs(client):
 
     # struct pc
 
     offset = cap_offsets[0] + 3
-    data = b'\x01\x02'
-    write_region(ctx, sock, VFU_PCI_DEV_CFG_REGION_IDX, offset=offset,
-                 count=len(data), data=data, expect=errno.EINVAL)
+    client.cfg_write(ctx, offset, 0x0201, 2, expect=errno.EINVAL)
 
     offset = cap_offsets[0] + 2
-    data = b'\x01'
-    write_region(ctx, sock, VFU_PCI_DEV_CFG_REGION_IDX, offset=offset,
-                 count=len(data), data=data, expect=errno.EINVAL)
+    client.cfg_write(ctx, offset, 0x01, 1, expect=errno.EINVAL)
 
     offset = cap_offsets[0] + 2
-    data = b'\x01\x02'
-    write_region(ctx, sock, VFU_PCI_DEV_CFG_REGION_IDX, offset=offset,
-                 count=len(data), data=data, expect=errno.ENOTSUP)
+    client.cfg_write(ctx, offset, 0x0201, 2, expect=errno.ENOTSUP)
 
     # struct pmcs
 
     offset = cap_offsets[0] + 5
-    data = b'\x01\x02'
-    write_region(ctx, sock, VFU_PCI_DEV_CFG_REGION_IDX, offset=offset,
-                 count=len(data), data=data, expect=errno.EINVAL)
+    client.cfg_write(ctx, offset, 0x0201, 2, expect=errno.EINVAL)
 
     offset = cap_offsets[0] + 4
-    data = b'\x01'
-    write_region(ctx, sock, VFU_PCI_DEV_CFG_REGION_IDX, offset=offset,
-                 count=len(data), data=data, expect=errno.EINVAL)
+    client.cfg_write(ctx, offset, 0x01, 1, expect=errno.EINVAL)
 
     offset = cap_offsets[0] + 4
-    data = b'\x01\x02'
-    write_region(ctx, sock, VFU_PCI_DEV_CFG_REGION_IDX, offset=offset,
-                 count=len(data), data=data)
+    client.cfg_write(ctx, offset, 0x0201, 2)
 
-    assert get_pci_cfg_space(ctx)[offset:offset+2] == data
+    assert get_pci_cfg_space(ctx)[offset:offset+2] == to_bytes_le(0x0201, 2)
 
     # pmcsr_se
     offset = cap_offsets[0] + 6
-    data = b'\x01'
-    write_region(ctx, sock, VFU_PCI_DEV_CFG_REGION_IDX, offset=offset,
-                 count=len(data), data=data, expect=errno.ENOTSUP)
+    client.cfg_write(ctx, offset, 0x01, 1, expect=errno.ENOTSUP)
 
     # data
     offset = cap_offsets[0] + 7
-    data = b'\x01'
-    write_region(ctx, sock, VFU_PCI_DEV_CFG_REGION_IDX, offset=offset,
-                 count=len(data), data=data, expect=errno.ENOTSUP)
+    client.cfg_write(ctx, offset, 0x01, 1, expect=errno.ENOTSUP)
 
 
 @patch("libvfio_user.reset_cb", return_value=0)
@@ -345,14 +325,13 @@ def test_pci_cap_write_px(mock_quiesce, mock_reset):
 
     # iflr
     offset = PCI_STD_HEADER_SIZEOF + PCI_EXP_DEVCTL
-    data = to_bytes_le(PCI_EXP_DEVCTL_BCR_FLR, 2)
-    write_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX, offset=offset,
-                 count=len(data), data=data)
+    client.cfg_write(ctx, offset, PCI_EXP_DEVCTL_BCR_FLR, 2)
 
     mock_quiesce.assert_called_once_with(ctx)
     mock_reset.assert_called_once_with(ctx, VFU_RESET_PCI_FLR)
 
     # bad access
+    data = to_bytes_le(PCI_EXP_DEVCTL_BCR_FLR, 2)
     for _off in (-1, +1):
         for _len in (-1, +1):
             write_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
@@ -409,23 +388,17 @@ def test_pci_cap_write_msi():
 
     # Test if write fails as expected
     # as MME is out of bounds, 111b is over the max of 101b (32 vectors)
-    data = b'\xff\xff'
-    write_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
-                 offset=offset + PCI_MSI_FLAGS,
-                 count=len(data), data=data, expect=errno.EINVAL)
+    client.cfg_write(ctx, offset + PCI_MSI_FLAGS, 0xffff, 2,
+                     expect=errno.EINVAL)
 
     # Test if write fails as expected
     # as MME is over MMC, 101b (32 vectors) > 100b (16 vectors)
-    data = to_bytes_le(mme_bad, 2)
-    write_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
-                 offset=offset + PCI_MSI_FLAGS,
-                 count=len(data), data=data, expect=errno.EINVAL)
+    client.cfg_write(ctx, offset + PCI_MSI_FLAGS, mme_bad, 2,
+                     expect=errno.EINVAL)
 
     # Test good write, MSI Enable + good MME
-    data = to_bytes_le(PCI_MSI_FLAGS_ENABLE | mme_good, 2)
-    write_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
-                 offset=offset + PCI_MSI_FLAGS,
-                 count=len(data), data=data)
+    client.cfg_write(ctx, offset + PCI_MSI_FLAGS,
+                     PCI_MSI_FLAGS_ENABLE | mme_good, 2)
 
     size_before_flags = PCI_CAP_MSI_SIZEOF - PCI_MSI_FLAGS
     size_after_flags = PCI_CAP_MSI_SIZEOF - PCI_MSI_ADDRESS_LO
@@ -461,10 +434,7 @@ def test_pci_cap_write_msix():
     offset = vfu_pci_find_capability(ctx, False, PCI_CAP_ID_MSIX)
 
     # write exactly to Message Control: mask all vectors and enable MSI-X
-    data = b'\xff\xff'
-    write_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
-                 offset=offset + PCI_MSIX_FLAGS,
-                 count=len(data), data=data)
+    client.cfg_write(ctx, offset + PCI_MSIX_FLAGS, 0xffff, 2)
     data = b'\xff\xff' + to_bytes_le(flags, 2)
     payload = read_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
                           offset=offset, count=len(data))
@@ -473,10 +443,7 @@ def test_pci_cap_write_msix():
     assert expected == payload
 
     # reset
-    data = b'\x00\x00'
-    write_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
-                 offset=offset + PCI_MSIX_FLAGS,
-                 count=len(data), data=data)
+    client.cfg_write(ctx, offset + PCI_MSIX_FLAGS, 0, 2)
     expected = to_bytes_le(PCI_CAP_ID_MSIX) + b'\x00\x00'
     payload = read_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
                           offset=offset, count=len(expected))
@@ -496,19 +463,12 @@ def test_pci_cap_write_msix():
     assert expected == payload
 
     # reset with MSI-X enabled
-    data = to_bytes_le(PCI_MSIX_FLAGS_ENABLE, 2)
-    write_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
-                 offset=offset + PCI_MSIX_FLAGS,
-                 count=len(data), data=data)
+    client.cfg_write(ctx, offset + PCI_MSIX_FLAGS, PCI_MSIX_FLAGS_ENABLE, 2)
 
     # write 1 byte past Message Control, MSI-X should still be enabled
-    data = b'\x00'
-    write_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
-                 offset=offset + PCI_MSIX_TABLE,
-                 count=len(data), data=data)
-    payload = read_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
-                          offset=offset + PCI_MSIX_FLAGS, count=2)
-    assert payload == to_bytes_le(PCI_MSIX_FLAGS_ENABLE, 2)
+    client.cfg_write(ctx, offset + PCI_MSIX_TABLE, 0, 1)
+    assert (client.cfg_read(ctx, offset + PCI_MSIX_FLAGS, 2) ==
+            PCI_MSIX_FLAGS_ENABLE)
 
 
 @patch("libvfio_user.pci_region_cb", side_effect=__pci_region_cb)
@@ -543,9 +503,7 @@ def test_pci_cap_write_msix_past_end(mock_pci_region_cb):
         assert (args[2], args[3], args[4]) == (count - 1, end, True)
 
     # the capability's flags are untouched
-    payload = read_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
-                          offset=offset + PCI_MSIX_FLAGS, count=2)
-    assert payload == b'\x00\x00'
+    assert client.cfg_read(ctx, offset + PCI_MSIX_FLAGS, 2) == 0
 
 
 def lowest_set_bit(mask):
@@ -718,12 +676,9 @@ def test_pci_cap_write_pxdc2():
 
     offset = (vfu_pci_find_capability(ctx, False, PCI_CAP_ID_EXP) +
               PCI_EXP_DEVCTL2)
-    data = b'\xde\xad'
-    write_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX, offset=offset,
-                 count=len(data), data=data)
-    payload = read_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
-                          offset=offset, count=len(data))
-    assert payload == data
+    value = 0xadde
+    client.cfg_write(ctx, offset, value, 2)
+    assert client.cfg_read(ctx, offset, 2) == value
 
 
 def test_pci_cap_write_pxlc2():
@@ -737,12 +692,9 @@ def test_pci_cap_write_pxlc2():
 
     offset = (vfu_pci_find_capability(ctx, False, PCI_CAP_ID_EXP) +
               PCI_EXP_LNKCTL2)
-    data = b'\xbe\xef'
-    write_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX, offset=offset,
-                 count=len(data), data=data)
-    payload = read_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
-                          offset=offset, count=len(data))
-    assert payload == data
+    value = 0xefbe
+    client.cfg_write(ctx, offset, value, 2)
+    assert client.cfg_read(ctx, offset, 2) == value
 
 
 # ex: set tabstop=4 shiftwidth=4 softtabstop=4 expandtab: #

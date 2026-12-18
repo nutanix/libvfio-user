@@ -211,9 +211,7 @@ def test_setup_region_cfg_always_cb():
 
     client = connect_client(ctx)
 
-    payload = read_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
-                          offset=0, count=2)
-    assert payload == b'\xcc\xcc'
+    assert client.cfg_read(ctx, 0, 2) == 0xcccc
 
     client.disconnect(ctx)
 
@@ -229,8 +227,7 @@ def test_region_offset_overflow():
 
     client = connect_client(ctx)
 
-    read_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
-                offset=UINT64_MAX, count=256, expect=errno.EINVAL)
+    client.cfg_read(ctx, UINT64_MAX, 256, expect=errno.EINVAL)
 
     client.disconnect(ctx)
 
@@ -258,8 +255,8 @@ def test_access_region_zero_count():
 def test_access_region_large_count():
     client = connect_client(ctx)
 
-    read_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX, offset=0,
-                count=SERVER_MAX_DATA_XFER_SIZE + 8, expect=errno.EINVAL)
+    client.cfg_read(ctx, 0, SERVER_MAX_DATA_XFER_SIZE + 8,
+                    expect=errno.EINVAL)
 
     client.disconnect(ctx)
 

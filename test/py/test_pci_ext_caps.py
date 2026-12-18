@@ -228,14 +228,11 @@ def test_pci_ext_cap_write_hdr():
 
     # struct pcie_ext_cap_hdr
     offset = cap_offsets[0]
-    data = b'\x01'
-    write_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX, offset=offset,
-                 count=len(data), data=data, expect=errno.EPERM)
+    client.cfg_write(ctx, offset, 0x01, 1, expect=errno.EPERM)
 
     # struct pcie_ext_cap_vsc_hdr also
     offset = cap_offsets[1] + 4
-    write_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX, offset=offset,
-                 count=len(data), data=data, expect=errno.EPERM)
+    client.cfg_write(ctx, offset, 0x01, 1, expect=errno.EPERM)
 
     client.disconnect(ctx)
 
@@ -245,9 +242,7 @@ def test_pci_ext_cap_readonly():
 
     # start of vendor payload
     offset = cap_offsets[1] + 8
-    data = b'\x01'
-    write_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX, offset=offset,
-                 count=len(data), data=data, expect=errno.EPERM)
+    client.cfg_write(ctx, offset, 0x01, 1, expect=errno.EPERM)
 
     offset = cap_offsets[1] + 8
     payload = read_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,

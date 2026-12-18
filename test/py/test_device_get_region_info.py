@@ -337,20 +337,13 @@ def detect_bar_sizes(ctx, client):
     count = 4
 
     for offset in offsets:
-        orig = read_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
-                           offset=offset, count=count)
+        orig = client.cfg_read(ctx, offset, count)
 
-        write_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
-                     offset=offset, count=count,
-                     data=struct.pack("<I", probe_mask))
-        data = read_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
-                           offset=offset, count=count)
-        value = struct.unpack("<I", data)[0]
+        client.cfg_write(ctx, offset, probe_mask, count)
+        value = client.cfg_read(ctx, offset, count)
         detected_szs.append(value)
 
-        write_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
-                     offset=offset, count=count,
-                     data=orig)
+        client.cfg_write(ctx, offset, orig, count)
 
     # pci_read_bases & __pci_read_base -> pci_size
     pos = 0
@@ -486,14 +479,11 @@ def test_small_64bit_bar_size_and_upper_address():
 
     # A small 64-bit BAR must accept a high address and report its full
     # 64-bit sizing mask when probed through PCI config space.
-    upper = struct.pack("<I", 0x12345678)
-    write_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
-                 offset=PCI_BASE_ADDRESS_1, count=4, data=upper)
-    assert read_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
-                       offset=PCI_BASE_ADDRESS_1, count=4) == upper
+    upper = 0x12345678
+    client.cfg_write(ctx, PCI_BASE_ADDRESS_1, upper, 4)
+    assert client.cfg_read(ctx, PCI_BASE_ADDRESS_1, 4) == upper
     assert detect_bar_sizes(ctx, client) == [0x1000, 0, 0, 0, 0, 0]
-    assert read_region(ctx, client.sock, VFU_PCI_DEV_CFG_REGION_IDX,
-                       offset=PCI_BASE_ADDRESS_1, count=4) == upper
+    assert client.cfg_read(ctx, PCI_BASE_ADDRESS_1, 4) == upper
 
     client.disconnect(ctx)
     vfu_destroy_ctx(ctx)
