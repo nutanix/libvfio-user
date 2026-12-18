@@ -29,6 +29,7 @@
 
 import errno
 import pytest
+import tempfile
 from libvfio_user import *
 
 
@@ -231,3 +232,188 @@ def test_vfu_realize_ctx_caps():
     assert hdr.sts == (1 << 4)
 
     vfu_destroy_ctx(ctx)
+
+
+MSIX_BAR_SIZE = 4096
+
+
+def realize_with_msix(nr_vectors, table_bir, table_off, pba_bir, pba_off,
+                      flags=0):
+    """
+    Sets up BAR0 and BAR2 of MSIX_BAR_SIZE bytes, adds an MSI-X capability
+    with nr_vectors vectors whose table and PBA are at the given BIRs and
+    offsets, and returns what vfu_realize_ctx() returns along with errno.
+    """
+    ctx = vfu_create_ctx()
+    assert ctx is not None
+
+    try:
+        assert vfu_pci_init(ctx) == 0
+        for bar in (VFU_PCI_DEV_BAR0_REGION_IDX, VFU_PCI_DEV_BAR2_REGION_IDX):
+            assert vfu_setup_region(ctx, index=bar, size=MSIX_BAR_SIZE,
+                                    flags=(VFU_REGION_FLAG_RW
+                                           | VFU_REGION_FLAG_MEM)) == 0
+        if flags & VFU_CAP_FLAG_CALLBACK:
+            assert vfu_setup_region(ctx, index=VFU_PCI_DEV_CFG_REGION_IDX,
+                                    size=PCI_CFG_SPACE_SIZE,
+                                    flags=VFU_REGION_FLAG_RW) == 0
+        pos = vfu_pci_add_capability(ctx, pos=0, flags=flags,
+                                     data=struct.pack("<ccHII",
+                                                      to_byte(PCI_CAP_ID_MSIX),
+                                                      b'\0', nr_vectors - 1,
+                                                      table_off | table_bir,
+                                                      pba_off | pba_bir))
+        assert pos == PCI_STD_HEADER_SIZEOF
+
+        ret = vfu_realize_ctx(ctx)
+        return ret, c.get_errno()
+    finally:
+        vfu_destroy_ctx(ctx)
+
+
+# 8 vectors need a 128-byte table and an 8-byte PBA, 64 vectors a 1024-byte
+# table and an 8-byte PBA, and 65 vectors a 1040-byte table and a 16-byte PBA.
+@pytest.mark.parametrize("nr_vectors,table_bir,table_off,pba_bir,pba_off", [
+    (8, 0, 0, 0, 2048),
+    (8, 0, 0, 2, 0),
+    (8, 2, MSIX_BAR_SIZE - 8 * PCI_MSIX_ENTRY_SIZE, 0, MSIX_BAR_SIZE - 8),
+    (64, 0, 0, 2, MSIX_BAR_SIZE - 8),
+    (65, 0, 0, 0, MSIX_BAR_SIZE - 16),
+    # the PBA right before the table, and right after it, in the same BAR
+    (8, 0, 8, 0, 0),
+    (8, 0, 0, 0, 8 * PCI_MSIX_ENTRY_SIZE),
+])
+def test_vfu_realize_ctx_msix_bar(nr_vectors, table_bir, table_off, pba_bir,
+                                  pba_off):
+    """
+    Tests that realization succeeds when the MSI-X table and PBA fit in BARs
+    that have been set up, including when they end exactly at the end of the
+    BAR, or when they are next to each other in the same BAR.
+    """
+    ret, _ = realize_with_msix(nr_vectors, table_bir, table_off, pba_bir,
+                               pba_off)
+    assert ret == 0
+
+
+@pytest.mark.parametrize("nr_vectors,table_bir,table_off,pba_bir,pba_off", [
+    # BAR1 has not been set up
+    (8, 1, 0, 0, 2048),
+    (8, 0, 0, 1, 0),
+    # reserved BIRs
+    (8, 6, 0, 0, 2048),
+    (8, 0, 0, 7, 0),
+    # the table runs 8 bytes past the end of the BAR
+    (8, 0, MSIX_BAR_SIZE - 8 * PCI_MSIX_ENTRY_SIZE + 8, 2, 0),
+    # the table needs 32 KiB
+    (2048, 0, 0, 2, 0),
+    # the PBA starts at the end of the BAR
+    (8, 0, 0, 2, MSIX_BAR_SIZE),
+    # 65 vectors need a 16-byte PBA
+    (65, 0, 0, 2, MSIX_BAR_SIZE - 8),
+    # the PBA overlaps the last entry of the table
+    (8, 0, 0, 0, 8 * PCI_MSIX_ENTRY_SIZE - 8),
+    # the PBA is inside the table, in BAR2
+    (8, 2, 0, 2, 64),
+    # the table starts in the PBA's second QWORD
+    (65, 0, 8, 0, 0),
+])
+def test_vfu_realize_ctx_msix_bar_bad(nr_vectors, table_bir, table_off,
+                                      pba_bir, pba_off):
+    """
+    Tests that realization fails with EINVAL when the BAR named by the MSI-X
+    capability for its table or PBA has not been set up, is reserved, or is too
+    small for the table or PBA, or when the table and the PBA overlap.
+    """
+    ret, err = realize_with_msix(nr_vectors, table_bir, table_off, pba_bir,
+                                 pba_off)
+    assert ret == -1
+    assert err == errno.EINVAL
+
+
+@pytest.mark.parametrize("flags", [VFU_CAP_FLAG_CALLBACK,
+                                   VFU_CAP_FLAG_READONLY])
+def test_vfu_realize_ctx_msix_bar_bad_unmanaged(flags):
+    """
+    Tests that the MSI-X BAR is checked also for an MSI-X capability the
+    library doesn't manage.
+    """
+    ret, err = realize_with_msix(8, 1, 0, 0, 2048, flags=flags)
+    assert ret == -1
+    assert err == errno.EINVAL
+
+
+MSIX_MMAP_BAR_SIZE = 4 * PAGE_SIZE
+MSIX_MMAP_PBA_OFFSET = 2 * PAGE_SIZE
+
+
+def realize_with_mappable_msix_bar(mmap_areas, flags=0):
+    """
+    Sets up BAR0 of four pages, mappable as a whole if mmap_areas is "all",
+    otherwise with the given sparse mmap areas, adds an MSI-X capability with
+    8 vectors whose table is at offset 0 of BAR0 and whose PBA starts the
+    third page, and returns what vfu_realize_ctx() returns along with errno.
+    """
+    ctx = vfu_create_ctx()
+    assert ctx is not None
+    f = tempfile.TemporaryFile()
+    f.truncate(MSIX_MMAP_BAR_SIZE)
+
+    try:
+        assert vfu_pci_init(ctx) == 0
+        if mmap_areas == "all":
+            mmap_areas = None
+        assert vfu_setup_region(ctx, index=VFU_PCI_DEV_BAR0_REGION_IDX,
+                                size=MSIX_MMAP_BAR_SIZE,
+                                flags=(VFU_REGION_FLAG_RW
+                                       | VFU_REGION_FLAG_MEM),
+                                mmap_areas=mmap_areas, fd=f.fileno()) == 0
+        if flags & VFU_CAP_FLAG_CALLBACK:
+            assert vfu_setup_region(ctx, index=VFU_PCI_DEV_CFG_REGION_IDX,
+                                    size=PCI_CFG_SPACE_SIZE,
+                                    flags=VFU_REGION_FLAG_RW) == 0
+        pos = vfu_pci_add_capability(ctx, pos=0, flags=flags,
+                                     data=struct.pack("<ccHII",
+                                                      to_byte(PCI_CAP_ID_MSIX),
+                                                      b'\0', 7, 0,
+                                                      MSIX_MMAP_PBA_OFFSET))
+        assert pos == PCI_STD_HEADER_SIZEOF
+
+        ret = vfu_realize_ctx(ctx)
+        return ret, c.get_errno()
+    finally:
+        vfu_destroy_ctx(ctx)
+        f.close()
+
+
+@pytest.mark.parametrize("mmap_areas", [
+    "all",
+    # the PBA's page
+    [(2 * PAGE_SIZE, PAGE_SIZE)],
+    # the second and third pages
+    [(PAGE_SIZE, 2 * PAGE_SIZE)],
+    # the pages before and after the PBA's page
+    [(PAGE_SIZE, PAGE_SIZE), (3 * PAGE_SIZE, PAGE_SIZE)],
+    # the MSI-X table's page
+    [(0, PAGE_SIZE)],
+])
+def test_vfu_realize_ctx_msix_pba_mappable(mmap_areas):
+    """
+    Tests that realization fails with EINVAL when the BAR that holds the PBA of
+    the MSI-X capability the library manages has a file descriptor, whatever
+    its mmap areas are: the client can map any part of the file descriptor, so
+    the guest could write to the PBA without the library seeing it.
+    """
+    ret, err = realize_with_mappable_msix_bar(mmap_areas)
+    assert ret == -1
+    assert err == errno.EINVAL
+
+
+@pytest.mark.parametrize("flags", [VFU_CAP_FLAG_CALLBACK,
+                                   VFU_CAP_FLAG_READONLY])
+def test_vfu_realize_ctx_msix_pba_mappable_unmanaged(flags):
+    """
+    Tests that the PBA of an MSI-X capability the library doesn't manage may
+    be mappable: the library keeps no pending bits for it.
+    """
+    ret, _ = realize_with_mappable_msix_bar("all", flags=flags)
+    assert ret == 0

@@ -76,11 +76,20 @@ pci_cap_access(vfu_ctx_t *ctx, char *buf, size_t count, loff_t offset,
  * Put the MSI and MSI-X capabilities we manage back into their default state
  * after reset.
  * For MSI, MSI Enable, Multiple Message Enable, the message address, upper
- * address and data, and the mask bits are cleared. For MSI-X, MSI-X Enable and
- * the Function Mask are cleared.
+ * address and data, and the mask bits are cleared. For MSI-X, MSI-X Enable,
+ * the Function Mask and the pending bits are cleared.
  */
 void
 reset_msi_msix(vfu_ctx_t *ctx);
+
+/*
+ * Check that the MSI-X table and PBA of the MSI-X capability fit in BARs that
+ * have been set up and don't overlap. If the library manages the capability,
+ * allocate its pending bits and set vfu_ctx->pci_cap_msix_off. Called when the
+ * context is realized, once the IRQs have been allocated.
+ */
+int
+pci_caps_realize_msix(vfu_ctx_t *ctx);
 
 bool
 access_is_pci_cap_exp(const vfu_ctx_t *vfu_ctx, size_t region_index,

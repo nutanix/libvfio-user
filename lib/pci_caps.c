@@ -62,6 +62,7 @@
 #include <string.h>
 
 #include "common.h"
+#include "irq.h"
 #include "libvfio-user.h"
 #include "pci_caps.h"
 #include "pci.h"
@@ -235,6 +236,7 @@ cap_write_msix(vfu_ctx_t *vfu_ctx, struct pci_cap *cap, char *buf,
 {
     struct msixcap *msix = cap_data(vfu_ctx, cap);
     struct msixcap new_msix = *msix;
+    bool was_unmasked = msix->mxc.mxe && !msix->mxc.fm;
 
     memcpy((char *)&new_msix + offset - cap->off, buf, count);
 
@@ -257,6 +259,17 @@ cap_write_msix(vfu_ctx_t *vfu_ctx, struct pci_cap *cap, char *buf,
         msix->mxc.mxe = new_msix.mxc.mxe;
         vfu_log(vfu_ctx, LOG_DEBUG, "%s MSI-X",
                 msix->mxc.mxe ? "enable" : "disable");
+    }
+
+    /*
+     * Send the messages of the vectors triggered while masked. There is only
+     * one MSI-X capability, and the library keeps its pending bits once the
+     * context is realized: see pci_caps_realize_msix(). Disabling MSI-X leaves
+     * the pending bits alone, as QEMU does.
+     */
+    if (!was_unmasked && msix->mxc.mxe && !msix->mxc.fm &&
+        vfu_ctx->pci_cap_msix_off >= 0) {
+        irqs_msix_fire_pending(vfu_ctx);
     }
 
     return count;
@@ -558,6 +571,136 @@ reset_msi_msix(vfu_ctx_t *vfu_ctx)
             msix->mxc.mxe = 0;
         }
     }
+
+    if (vfu_ctx->pci_cap_msix_off >= 0) {
+        irqs_msix_clear_pending(vfu_ctx);
+    }
+}
+
+/*
+ * The MSI-X Table Offset and PBA Offset registers hold a QWORD-aligned offset
+ * into a BAR, with the BAR Indicator Register (BIR) in their low bits.
+ */
+#define MSIX_BIR_BITS 3
+VFU_STATIC_ASSERT(PCI_MSIX_TABLE_BIR == BIT(MSIX_BIR_BITS) - 1,
+                  "bad MSIX_BIR_BITS");
+
+/*
+ * Check that the MSI-X table or PBA fits in its BAR.
+ *
+ * @vfu_ctx: the libvfio-user context
+ * @what: "table" or "PBA", for the log messages
+ * @bir: the BIR of the table or PBA: the index of the BAR that holds it
+ * @offset: the offset of the table or PBA in the BAR, in bytes
+ * @size: the size of the table or PBA, in bytes
+ *
+ * @returns 0 if the BAR has been set up and [offset, offset + size) fits in it,
+ * otherwise -1 with errno set to EINVAL.
+ */
+static int
+msix_check_bar(vfu_ctx_t *vfu_ctx, const char *what, unsigned int bir,
+               uint64_t offset, uint64_t size)
+{
+    vfu_reg_info_t *reg;
+
+    if (bir >= PCI_BARS_NR) {
+        vfu_log(vfu_ctx, LOG_ERR, "MSI-X %s BIR %u is reserved", what, bir);
+        return ERROR_INT(EINVAL);
+    }
+
+    reg = &vfu_ctx->reg_info[VFU_PCI_DEV_BAR0_REGION_IDX + bir];
+
+    if (offset + size > reg->size) {
+        vfu_log(vfu_ctx, LOG_ERR, "MSI-X %s at %#llx-%#llx does not fit in "
+                "BAR%u of size %#llx", what, (unsigned long long)offset,
+                (unsigned long long)(offset + size - 1), bir,
+                (unsigned long long)reg->size);
+        return ERROR_INT(EINVAL);
+    }
+
+    return 0;
+}
+
+/*
+ * Returns true if the BAR with index @bir has a file descriptor, that is if
+ * the client can memory map it. The client can map any part of the file
+ * descriptor, whatever the mmap areas of the BAR say.
+ */
+static bool
+bar_mappable(vfu_ctx_t *vfu_ctx, unsigned int bir)
+{
+    return vfu_ctx->reg_info[VFU_PCI_DEV_BAR0_REGION_IDX + bir].fd != -1;
+}
+
+int
+pci_caps_realize_msix(vfu_ctx_t *vfu_ctx)
+{
+    uint64_t table_offset, table_size, pba_offset, pba_size;
+    struct msixcap *msix;
+    struct pci_cap *cap;
+    uint32_t nr_vectors;
+
+    vfu_ctx->pci_cap_msix_off = -1;
+
+    /*
+     * vfu_pci_add_capability() allows only one MSI-X capability. One that the
+     * device put in its own config space isn't known to the library.
+     */
+    cap = cap_find_by_id(vfu_ctx, PCI_CAP_ID_MSIX);
+    if (cap == NULL) {
+        return 0;
+    }
+
+    msix = cap_data(vfu_ctx, cap);
+    nr_vectors = msix->mxc.ts + 1;
+    table_offset = (uint64_t)msix->mtab.to << MSIX_BIR_BITS;
+    table_size = (uint64_t)nr_vectors * PCI_MSIX_ENTRY_SIZE;
+    pba_offset = (uint64_t)msix->mpba.pbao << MSIX_BIR_BITS;
+    pba_size = MSIX_PBA_SIZE(nr_vectors);
+
+    if (msix_check_bar(vfu_ctx, "table", msix->mtab.tbir, table_offset,
+                       table_size) != 0 ||
+        msix_check_bar(vfu_ctx, "PBA", msix->mpba.pbir, pba_offset,
+                       pba_size) != 0) {
+        return -1;
+    }
+
+    if (msix->mtab.tbir == msix->mpba.pbir &&
+        table_offset < pba_offset + pba_size &&
+        pba_offset < table_offset + table_size) {
+        vfu_log(vfu_ctx, LOG_ERR, "MSI-X table at %#llx-%#llx and PBA at "
+                "%#llx-%#llx overlap in BAR%u",
+                (unsigned long long)table_offset,
+                (unsigned long long)(table_offset + table_size - 1),
+                (unsigned long long)pba_offset,
+                (unsigned long long)(pba_offset + pba_size - 1),
+                msix->mtab.tbir);
+        return ERROR_INT(EINVAL);
+    }
+
+    /* The library doesn't manage the state of these capabilities. */
+    if (cap->flags & (VFU_CAP_FLAG_CALLBACK | VFU_CAP_FLAG_READONLY)) {
+        return 0;
+    }
+
+    /*
+     * The library keeps the pending bits, and the PBA is read-only: the guest
+     * must not be able to write to it through a mapping of the BAR, where the
+     * library wouldn't see it.
+     */
+    if (bar_mappable(vfu_ctx, msix->mpba.pbir)) {
+        vfu_log(vfu_ctx, LOG_ERR, "MSI-X PBA is in BAR%u, which has a file "
+                "descriptor, so the client can map the PBA", msix->mpba.pbir);
+        return ERROR_INT(EINVAL);
+    }
+
+    if (irqs_msix_alloc_pending(vfu_ctx, nr_vectors) != 0) {
+        return -1;
+    }
+
+    vfu_ctx->pci_cap_msix_off = cap->off;
+
+    return 0;
 }
 
 ssize_t
