@@ -63,6 +63,27 @@ The resulting coverage report can be viewed with
 firefox file:`pwd`/build/meson-logs/coveragereport/index.html
 ```
 
+vfio-user-proxy test
+--------------------
+
+The [vfio-user-proxy test](../test/test-vfio-user-proxy/test-vfio-user-proxy.sh)
+passes an emulated ne2k_pci NIC through the proxy into a nested VM.
+The Host sends "hello" over the NIC, the nested VM appends " world" and
+sends it back. The test passes if the Host receives "hello world" back.
+
+The test prints `PASS` or `FAIL` or will exit non-zero if another error occurred.
+Run the script directly `./test-vfio-user-proxy.sh` or enable it with
+```
+meson configure build -Dvfio-user-proxy-test=true
+meson test -C build test-vfio-user-proxy
+```
+
+The machine and image are removed when the test exits. Pass `--keep` to keep
+them, e.g. for debugging:
+```
+./test-vfio-user-proxy.sh --keep
+```
+
 Debugging Test Errors
 ---------------------
 
