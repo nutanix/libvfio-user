@@ -127,3 +127,21 @@ userspace.  Normally, VFIO mdev devices require a kernel module; `muser`
 implemented a small kernel module that forwarded onto userspace. The old
 kernel-module-based implementation can be found in the [kmod
 branch](https://github.com/nutanix/muser/tree/kmod).
+
+Talks and Presentations
+=======================
+
+Here's a non-exhaustive list of talks and presentations on vfio-user and
+libvfio-user:
+
+- [muser: Mediated User Space Device (KVM Forum 2019)](https://www.youtube.com/watch?v=5p4RcGihI6s&list=PLW3ep1uCIRfwwtvUS1Pco6Y0X-5tykpyG&index=34&pp=iAQB)
+- [VFIO User - Using VFIO as the IPC Protocol in Multi-process QEMU (KVM Forum 2021)](https://www.youtube.com/watch?v=NBT8rImx3VE)
+- [High Performance NVMe Offloading in SPDK Using the New vfio-user Protocol (KVM Forum 2021)](https://www.youtube.com/watch?v=0u2qYEjWLNc&list=PLbzoR-pLrL6q4ZzA4VRpy42Ua4-D2xHUR&index=36&pp=iAQB)
+- [libvfio-user: Status Update (KVM Forum 2021)](https://www.youtube.com/watch?v=j6DMYHDL1Z8&list=PLbzoR-pLrL6q4ZzA4VRpy42Ua4-D2xHUR&index=34&pp=iAQB)
+- [Live Migrating VFIO, vhost-user, and vfio-user Devices (KVM Forum 2021)](https://www.youtube.com/watch?v=L9B5mYVr3ow&list=PLbzoR-pLrL6q4ZzA4VRpy42Ua4-D2xHUR&index=30&pp=iAQB)
+- [Virtualized NVMe Devices with Vfio-User (SPDK Virtual Forum 2021)](https://www.youtube.com/watch?v=VcgnZDXiJls)
+- [High Performance NVMe Virtualization with SPDK and vfio-user (SNIA SDC2021)](https://www.youtube.com/watch?v=vXubQC5uaDA&list=PLH_ag5Km-YUbveQ0cD-JD8xP0F-1R98UF&index=66)
+- [Virtio Devices Emulation in SPDK Based on Vfio-User Protocol (KVM Forum 2022)](https://www.youtube.com/watch?v=vz2kbCrUZf0&list=PLbzoR-pLrL6qWL3v2KOcvwZ54-w0z5uXV&index=43&pp=iAQB)
+- [Shadow ioeventfd: Accelerating MMIO in vfio-user with Kernel-Assisted Dispatch (KVM Forum 2025)](https://www.youtube.com/watch?v=dBllBwdAlL8&list=PLW3ep1uCIRfxwmllXTOA2txfDWN6vUOHp&index=38)
+- [Emulating an RDMA NIC in User-Space with vfio-user (SNIA SDC2026)](https://www.youtube.com/watch?v=rz7ivzdRc-k&list=PLIyeEj9TLico&index=74)
+- [For Whom the Doorbell Tolls, GPU-Initiated Key-Value Storage on Ceph (Ceph Tech Talk 2026)](https://www.youtube.com/watch?is=2OwKKbj4zmvvA9Jf&v=Z7zuATuBORw&feature=youtu.be)
