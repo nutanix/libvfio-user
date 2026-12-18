@@ -899,6 +899,12 @@ vfu_pci_get_config_space(vfu_ctx_t *vfu_ctx);
  *
  * However, they must still be explicitly initialized and added here.
  *
+ * A function can have at most one MSI capability and one MSI-X capability: the
+ * PCI Local Bus Specification 3.0 prohibits more than one MSI capability
+ * structure (6.8.1) and more than one MSI-X capability structure (6.8.2) per
+ * function, but a function is permitted to have both an MSI and an MSI-X
+ * capability structure. Adding a second one of either fails with EEXIST.
+ *
  * The contents of @data are copied in. It must start with either a struct
  * cap_hdr or a struct ext_cap_hdr, with the ID field set; the 'next' field is
  * ignored.  For PCI_CAP_ID_VNDR or PCI_EXT_CAP_ID_VNDR, the embedded size field
