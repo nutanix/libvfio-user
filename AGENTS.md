@@ -70,11 +70,18 @@ single logical change and write the title as the commit subject that should
 land on `master`.
 
 Sign off every commit (`git commit -s`). State in the commit message whether
-AI was used. Do not claim that tests or linting passed.
+AI was used.
 
 In the pull request body, say what changed, why, and which `meson test`
 invocation you ran. Use `Fixes #N` when the pull request closes an issue.
 Say so explicitly if the public API changed.
+
+Do not write that tests or linting were run, or that they passed. Those checks
+are expected to have been run. A write-up of flake8, scan-build, clang, gcc,
+AddressSanitizer, valgrind, pass counts, or how the new tests behave on
+`master` only adds noise and makes the reviewer's work harder. If a check
+failed, say what failed and why it was not address. The pull request is not
+ready for review unless that failure is stated. A draft may have failing tests.
 
 ## Issues
 
