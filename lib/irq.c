@@ -233,8 +233,36 @@ irqs_set_data_bool(vfu_ctx_t *vfu_ctx, struct vfio_irq_set *irq_set, void *data)
     return 0;
 }
 
-static void
-msix_eventfds_set(vfu_ctx_t *vfu_ctx);
+/* Returns true if MSI-X is enabled in the MSI-X capability we manage. */
+static bool
+msix_enabled(vfu_ctx_t *vfu_ctx)
+{
+    struct msixcap *msix;
+
+    if (vfu_ctx->pci_cap_msix_off < 0) {
+        return false;
+    }
+
+    msix = (struct msixcap *)pci_config_space_ptr(vfu_ctx,
+                                                  vfu_ctx->pci_cap_msix_off);
+    return msix->mxc.mxe;
+}
+
+/*
+ * Returns true if the MSI-X Function Mask is set in the MSI-X capability we
+ * manage. MSI-X must be enabled in it.
+ */
+static bool
+msix_function_masked(vfu_ctx_t *vfu_ctx)
+{
+    struct msixcap *msix;
+
+    assert(msix_enabled(vfu_ctx));
+
+    msix = (struct msixcap *)pci_config_space_ptr(vfu_ctx,
+                                                  vfu_ctx->pci_cap_msix_off);
+    return msix->mxc.fm;
+}
 
 static int
 irqs_set_data_eventfd(vfu_ctx_t *vfu_ctx, struct vfio_irq_set *irq_set,
@@ -268,8 +296,15 @@ irqs_set_data_eventfd(vfu_ctx_t *vfu_ctx, struct vfio_irq_set *irq_set,
         }
     }
 
-    if (irq_set->index == VFIO_PCI_MSIX_IRQ_INDEX) {
-        msix_eventfds_set(vfu_ctx);
+    /*
+     * A vector that became pending while it had no eventfd is signalled now,
+     * if MSI-X is enabled and the function isn't masked: QEMU, for one, sets up
+     * the eventfds only after the config write that enables MSI-X or clears the
+     * Function Mask.
+     */
+    if (irq_set->index == VFIO_PCI_MSIX_IRQ_INDEX &&
+        msix_enabled(vfu_ctx) && !msix_function_masked(vfu_ctx)) {
+        irqs_msix_fire_pending(vfu_ctx);
     }
 
     return 0;
@@ -442,39 +477,6 @@ validate_irq_subindex(vfu_ctx_t *vfu_ctx, uint32_t subindex)
     return true;
 }
 
-/* Returns true if MSI-X is enabled in the MSI-X capability we manage. */
-static bool
-msix_enabled(vfu_ctx_t *vfu_ctx)
-{
-    struct msixcap *msix;
-
-    if (vfu_ctx->pci_cap_msix_off < 0) {
-        return false;
-    }
-
-    msix = (struct msixcap *)pci_config_space_ptr(vfu_ctx,
-                                                  vfu_ctx->pci_cap_msix_off);
-    return msix->mxc.mxe;
-}
-
-/*
- * Returns true if MSI-X is enabled and the MSI-X Function Mask is set in the
- * MSI-X capability we manage.
- */
-static bool
-msix_function_masked(vfu_ctx_t *vfu_ctx)
-{
-    struct msixcap *msix;
-
-    if (!msix_enabled(vfu_ctx)) {
-        return false;
-    }
-
-    msix = (struct msixcap *)pci_config_space_ptr(vfu_ctx,
-                                                  vfu_ctx->pci_cap_msix_off);
-    return msix->mxc.fm;
-}
-
 static bool
 msix_pending(vfu_ctx_t *vfu_ctx, uint32_t vector)
 {
@@ -564,28 +566,6 @@ irqs_msix_fire_pending(vfu_ctx_t *vfu_ctx)
     }
 }
 
-/*
- * Called once the client has set up MSI-X eventfds. A vector that became
- * pending while it had no eventfd is signalled now, if MSI-X is enabled and
- * the function isn't masked: QEMU, for one, sets up the eventfds only after
- * the config write that enables MSI-X or clears the Function Mask.
- */
-static void
-msix_eventfds_set(vfu_ctx_t *vfu_ctx)
-{
-    struct msixcap *msix;
-
-    if (vfu_ctx->pci_cap_msix_off < 0) {
-        return;
-    }
-
-    msix = (struct msixcap *)pci_config_space_ptr(vfu_ctx,
-                                                  vfu_ctx->pci_cap_msix_off);
-    if (msix->mxc.mxe && !msix->mxc.fm) {
-        irqs_msix_fire_pending(vfu_ctx);
-    }
-}
-
 void
 irqs_msix_clear_pending(vfu_ctx_t *vfu_ctx)
 {
@@ -618,33 +598,31 @@ vfu_irq_trigger(vfu_ctx_t *vfu_ctx, uint32_t subindex)
         return ERROR_INT(EINVAL);
     }
 
-    /*
-     * While MSI-X is enabled, the vector must have an entry in the MSI-X
-     * table, whether or not the function is masked.
-     */
-    if (msix_enabled(vfu_ctx) &&
-        subindex >= vfu_ctx->irqs->msix_nr_vectors) {
-        vfu_log(vfu_ctx, LOG_ERR, "MSI-X vector %u is not in the MSI-X "
-                "table of %u entries", subindex,
-                vfu_ctx->irqs->msix_nr_vectors);
-        return ERROR_INT(EINVAL);
-    }
-
-    /*
-     * PCI Local Bus Specification 3.0, "Per-vector Masking and Function
-     * Masking": while a vector is masked the function must not send its
-     * message but set its pending bit instead, and send the message once the
-     * vector is unmasked. That doesn't need an eventfd yet: the client may set
-     * it up only later.
-     */
-    if (msix_function_masked(vfu_ctx)) {
-        vfu_log(vfu_ctx, LOG_DEBUG, "MSI-X function masked, vector %u pending",
-                subindex);
-        if (!msix_pending(vfu_ctx, subindex)) {
-            msix_set_pending(vfu_ctx, subindex, true);
-            msix_pba_changed(vfu_ctx);
+    if (msix_enabled(vfu_ctx)) {
+        /* The vector must have an entry in the MSI-X table, masked or not. */
+        if (subindex >= vfu_ctx->irqs->msix_nr_vectors) {
+            vfu_log(vfu_ctx, LOG_ERR, "MSI-X vector %u is not in the MSI-X "
+                    "table of %u entries", subindex,
+                    vfu_ctx->irqs->msix_nr_vectors);
+            return ERROR_INT(EINVAL);
         }
-        return 0;
+
+        /*
+         * PCI Local Bus Specification 3.0, "Per-vector Masking and Function
+         * Masking": while a vector is masked the function must not send its
+         * message but set its pending bit instead, and send the message once
+         * the vector is unmasked. That doesn't need an eventfd yet: the client
+         * may set it up only later.
+         */
+        if (msix_function_masked(vfu_ctx)) {
+            vfu_log(vfu_ctx, LOG_DEBUG,
+                    "MSI-X function masked, vector %u pending", subindex);
+            if (!msix_pending(vfu_ctx, subindex)) {
+                msix_set_pending(vfu_ctx, subindex, true);
+                msix_pba_changed(vfu_ctx);
+            }
+            return 0;
+        }
     }
 
     if (vfu_ctx->irqs->efds[subindex] == -1) {

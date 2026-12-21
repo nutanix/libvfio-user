@@ -621,23 +621,13 @@ msix_check_bar(vfu_ctx_t *vfu_ctx, const char *what, unsigned int bir,
     return 0;
 }
 
-/*
- * Returns true if the BAR with index @bir has a file descriptor, that is if
- * the client can memory map it. The client can map any part of the file
- * descriptor, whatever the mmap areas of the BAR say.
- */
-static bool
-bar_mappable(vfu_ctx_t *vfu_ctx, unsigned int bir)
-{
-    return vfu_ctx->reg_info[VFU_PCI_DEV_BAR0_REGION_IDX + bir].fd != -1;
-}
-
 int
 pci_caps_realize_msix(vfu_ctx_t *vfu_ctx)
 {
     uint64_t table_offset, table_size, pba_offset, pba_size;
     struct msixcap *msix;
     struct pci_cap *cap;
+    vfu_reg_info_t *pba_reg;
     uint32_t nr_vectors;
 
     vfu_ctx->pci_cap_msix_off = -1;
@@ -686,9 +676,13 @@ pci_caps_realize_msix(vfu_ctx_t *vfu_ctx)
     /*
      * The library keeps the pending bits, and the PBA is read-only: the guest
      * must not be able to write to it through a mapping of the BAR, where the
-     * library wouldn't see it.
+     * library wouldn't see it. So the BAR must not be mappable. A BAR with a
+     * file descriptor is wholly mappable: the client can map any part of the
+     * file descriptor, whatever the mmap areas of the BAR say.
      */
-    if (bar_mappable(vfu_ctx, msix->mpba.pbir)) {
+    pba_reg = &vfu_ctx->reg_info[VFU_PCI_DEV_BAR0_REGION_IDX +
+                                 msix->mpba.pbir];
+    if (pba_reg->fd != -1) {
         vfu_log(vfu_ctx, LOG_ERR, "MSI-X PBA is in BAR%u, which has a file "
                 "descriptor, so the client can map the PBA", msix->mpba.pbir);
         return ERROR_INT(EINVAL);

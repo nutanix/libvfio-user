@@ -343,9 +343,10 @@ def test_msix_reset_clears_pending(mock_msix_pba, mock_reset):
 @patch("libvfio_user.msix_pba")
 def test_msix_pending_signalled_when_eventfd_set(mock_msix_pba):
     """
-    Tests that a pending vector that has no eventfd when MSI-X is enabled with
-    the function unmasked stays pending, and is signalled once the client sets
-    up its eventfd: QEMU tears down the eventfds when MSI-X is disabled, and
+    Tests that a pending vector stays pending when MSI-X is enabled with the
+    function unmasked but the vector has no eventfd, and is signalled once the
+    client sets up its eventfd (see the last paragraph of the documentation of
+    vfu_irq_trigger()). QEMU tears down the eventfds when MSI-X is disabled and
     sets them up again only after the config write that enables MSI-X.
     """
     assert vfu_setup_msix_pba_callback(ctx) == 0
@@ -380,10 +381,11 @@ def test_msix_pending_signalled_when_eventfd_set(mock_msix_pba):
 @patch("libvfio_user.msix_pba")
 def test_msix_function_mask_no_eventfd(mock_msix_pba):
     """
-    Tests that a vector triggered while the function is masked is left pending
-    even if it has no eventfd yet, and is signalled once it has one and the
-    function is unmasked; and that without an eventfd a trigger still fails
-    with ENOENT while the function isn't masked.
+    Tests vfu_irq_trigger() for a vector that has no eventfd. With MSI-X
+    enabled and the function unmasked it fails with ENOENT (case 4 of its
+    documentation). With the function masked it returns 0 and the vector
+    becomes pending (case 3), to be signalled once the vector has an eventfd
+    and the function is unmasked.
     """
     assert vfu_setup_msix_pba_callback(ctx) == 0
     set_msix_eventfds([])

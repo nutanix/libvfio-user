@@ -320,9 +320,9 @@ def test_vfu_realize_ctx_msix_bar(nr_vectors, table_bir, table_off, pba_bir,
 def test_vfu_realize_ctx_msix_bar_bad(nr_vectors, table_bir, table_off,
                                       pba_bir, pba_off):
     """
-    Tests that realization fails with EINVAL when the BAR named by the MSI-X
-    capability for its table or PBA has not been set up, is reserved, or is too
-    small for the table or PBA, or when the table and the PBA overlap.
+    Tests that realization fails with EINVAL when the BAR specified by the
+    MSI-X capability for its table or PBA has not been set up, is reserved, or
+    is too small for the table or PBA, or when the table and the PBA overlap.
     """
     ret, err = realize_with_msix(nr_vectors, table_bir, table_off, pba_bir,
                                  pba_off)
@@ -346,12 +346,13 @@ MSIX_MMAP_BAR_SIZE = 4 * PAGE_SIZE
 MSIX_MMAP_PBA_OFFSET = 2 * PAGE_SIZE
 
 
-def realize_with_mappable_msix_bar(mmap_areas, flags=0):
+def realize_with_mappable_msix_bar(mmap_areas=None, flags=0):
     """
-    Sets up BAR0 of four pages, mappable as a whole if mmap_areas is "all",
-    otherwise with the given sparse mmap areas, adds an MSI-X capability with
-    8 vectors whose table is at offset 0 of BAR0 and whose PBA starts the
-    third page, and returns what vfu_realize_ctx() returns along with errno.
+    Sets up BAR0 of four pages with a file descriptor and the given sparse
+    mmap areas (the whole BAR is mappable if there are none), adds an MSI-X
+    capability with 8 vectors whose table is at offset 0 of BAR0 and whose PBA
+    starts the third page, and returns what vfu_realize_ctx() returns along
+    with errno.
     """
     ctx = vfu_create_ctx()
     assert ctx is not None
@@ -360,8 +361,6 @@ def realize_with_mappable_msix_bar(mmap_areas, flags=0):
 
     try:
         assert vfu_pci_init(ctx) == 0
-        if mmap_areas == "all":
-            mmap_areas = None
         assert vfu_setup_region(ctx, index=VFU_PCI_DEV_BAR0_REGION_IDX,
                                 size=MSIX_MMAP_BAR_SIZE,
                                 flags=(VFU_REGION_FLAG_RW
@@ -386,7 +385,8 @@ def realize_with_mappable_msix_bar(mmap_areas, flags=0):
 
 
 @pytest.mark.parametrize("mmap_areas", [
-    "all",
+    # no sparse areas: the whole BAR
+    None,
     # the PBA's page
     [(2 * PAGE_SIZE, PAGE_SIZE)],
     # the second and third pages
@@ -415,5 +415,5 @@ def test_vfu_realize_ctx_msix_pba_mappable_unmanaged(flags):
     Tests that the PBA of an MSI-X capability the library doesn't manage may
     be mappable: the library keeps no pending bits for it.
     """
-    ret, _ = realize_with_mappable_msix_bar("all", flags=flags)
+    ret, _ = realize_with_mappable_msix_bar(flags=flags)
     assert ret == 0

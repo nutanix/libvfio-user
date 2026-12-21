@@ -131,14 +131,13 @@ vfu_create_ctx(vfu_trans_t trans, const char *path,
  * register a reset callback via vfu_setup_device_reset_cb()
  * before realization, otherwise realization fails with EINVAL.
  *
- * If there is an MSI-X capability, the BARs named by its Table BIR and PBA BIR
- * must have been set up with vfu_setup_region(), large enough to hold the MSI-X
- * table and the PBA at the offsets the capability gives, and the table and the
- * PBA must not overlap, otherwise realization fails with EINVAL. If the
- * library manages the MSI-X capability (it was added without
- * VFU_CAP_FLAG_CALLBACK or VFU_CAP_FLAG_READONLY), the BAR that holds the PBA
- * must not have a file descriptor either: the client can memory map any part of
- * it, so the guest could write to the PBA without the library seeing it.
+ * If there is an MSI-X capability, the BARs specified by its Table BIR and PBA
+ * BIR must have been set up with vfu_setup_region(), large enough to hold the
+ * MSI-X table and the PBA at the offsets the capability gives, and the table
+ * and the PBA must not overlap. If the library manages the MSI-X capability (it
+ * was added without VFU_CAP_FLAG_CALLBACK or VFU_CAP_FLAG_READONLY), the BAR
+ * that holds the PBA must not be memory mappable by the client. Otherwise
+ * realization fails with EINVAL.
  *
  * If realization fails, the context must not be used again, other than to
  * destroy it with vfu_destroy_ctx(): in particular, vfu_realize_ctx() must not
@@ -698,19 +697,31 @@ vfu_setup_device_migration_callbacks(vfu_ctx_t *vfu_ctx,
  * libvfio-user takes care of using the correct IRQ type (IRQ index: INTx or
  * MSI/X), the caller only needs to specify the sub-index.
  *
- * For the MSI-X capability managed by the library (one added without
- * VFU_CAP_FLAG_CALLBACK or VFU_CAP_FLAG_READONLY), the call fails with EINVAL
- * while MSI-X is enabled if the MSI-X table has no entry for the vector. If the
- * MSI-X Function Mask is also set, the interrupt is not signalled: the library
- * sets the vector's pending bit instead and returns 0, even if the client
- * hasn't set up an eventfd for the vector yet. When the client clears the
- * Function Mask with MSI-X enabled, the library signals the pending vectors and
- * clears their pending bits. A vector that can't be signalled then, for example
- * because it has no eventfd yet, stays pending, and is signalled once the
- * client sets up its eventfd while MSI-X is enabled and the function is
- * unmasked. A reset clears the pending bits. See vfu_setup_msix_pba_callback()
- * to follow these changes. Per-vector masking in the MSI-X table is not handled
- * by the library.
+ * What the call does is decided by the first of these cases that applies:
+ *
+ *  1. @subindex is not below the largest of the interrupt counts set up with
+ *     vfu_setup_device_nr_irqs(): the call fails with EINVAL.
+ *  2. MSI-X is enabled and its table has no entry for the vector: the call
+ *     fails with EINVAL.
+ *  3. MSI-X is enabled and the MSI-X Function Mask is set: the call returns 0
+ *     without signalling the interrupt, which becomes pending instead. The
+ *     client doesn't need to have set up an eventfd for the vector yet.
+ *  4. The client hasn't set up an eventfd for the vector: the call fails with
+ *     ENOENT.
+ *  5. Otherwise the interrupt is signalled.
+ *
+ * Cases 2 and 3 apply to the MSI-X capability that the library manages (one
+ * added without VFU_CAP_FLAG_CALLBACK or VFU_CAP_FLAG_READONLY), not to any
+ * other MSI-X capability.
+ *
+ * A pending interrupt is signalled, and is no longer pending, once MSI-X is
+ * enabled, the function isn't masked and the vector has an eventfd: the
+ * library checks that when the client clears the Function Mask, enables MSI-X
+ * or sets up eventfds. If signalling fails, the interrupt stays pending.
+ * Disabling MSI-X leaves the pending interrupts as they are, and a reset
+ * clears them without signalling them. See vfu_setup_msix_pba_callback() to
+ * follow the pending bits. The library doesn't handle the masking of
+ * individual vectors in the MSI-X table.
  *
  * @vfu_ctx: the libvfio-user context to trigger interrupt
  * @subindex: vector subindex to trigger interrupt on
