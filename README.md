@@ -65,6 +65,31 @@ SPDK
 SPDK uses `libvfio-user` to implement a virtual NVMe controller: see
 [SPDK and libvfio-user](docs/spdk.md) for more details.
 
+Documentation
+=============
+
+Further documentation is available in the [docs](docs/) directory:
+
+* [Developing with libvfio-user](docs/develop.md): API overview and notes
+  for developers using the library.
+* [Examples](docs/examples.md): the sample servers in the
+  [samples](samples/) directory.
+* [ioregionfd](docs/ioregionfd.md): background on ioregionfd and shadow
+  ioeventfd, including the shadow ioeventfd sample.
+* [libvirt](docs/libvirt.md): configuring vfio-user devices in a libvirt
+  domain.
+* [Accessing memory with libvfio-user](docs/memory-mapping.md): guest DMA
+  regions and memory mapping.
+* [qemu usage walkthrough](docs/qemu.md): step-by-step instructions for
+  using libvfio-user with qemu.
+* [Shadow ioeventfd](docs/shadow_ioeventfd.md): reducing the cost of MMIO
+  writes in vfio-user.
+* [SPDK and libvfio-user](docs/spdk.md): the SPDK virtual NVMe controller
+  built on libvfio-user.
+* [Testing](docs/testing.md): the test suites and how to run them.
+* [Relationship between vfio and vfio-user](docs/vfio.md): how vfio-user
+  relates to the kernel VFIO facility.
+
 Developing with the library
 ===========================
 
