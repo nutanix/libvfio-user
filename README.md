@@ -9,20 +9,6 @@ for implementing such servers.
 
 ![vfio-user example block diagram](docs/libvfio-user.png)
 
-[VFIO](https://www.kernel.org/doc/Documentation/vfio.txt) is a kernel facility
-for providing secure access to PCI devices in userspace (including pass-through
-to a VM). With `vfio-user`, instead of talking to the kernel, all interactions
-are done in userspace, without requiring any kernel component; the kernel `VFIO`
-implementation is not used at all for a `vfio-user` device.
-
-Put another way, `vfio-user` is to VFIO as
-[vhost-user](https://www.qemu.org/docs/master/interop/vhost-user.html) is to
-`vhost`.
-
-The `vfio-user` protocol is intentionally modelled after the VFIO `ioctl()`
-interface, and shares many of its definitions.  However, there is not an exact
-equivalence: for example, IOMMU groups are not represented in `vfio-user`.
-
 There many different purposes you might put this library to, such as prototyping
 novel devices, testing frameworks, implementing alternatives to qemu's device
 emulation, adapting a device class to work over a network, etc.
@@ -32,21 +18,15 @@ Applications using libvfio-user provide a description of the device (eg. region 
 IRQ information) and as set of callbacks which are invoked by `libvfio-user` when
 those regions are accessed.
 
-Memory Mapping the Device
--------------------------
+The device can access client memory buffers (often guest VM memory) via shared
+memory or socket messages; the device driver can also allow parts of the virtual
+device to be memory mapped by the virtual machine (e.g. the PCI BARs).
+See [memory mapping](./docs/memory-mapping.md).
 
-The device driver can allow parts of the virtual device to be memory mapped by
-the virtual machine (e.g. the PCI BARs). The business logic needs to implement
-the mmap callback and reply to the request passing the memory address whose
-backing pages are then used to satisfy the original mmap call; [more details
-here](./docs/memory-mapping.md).
-
-Interrupts
-----------
-
-Interrupts are implemented via eventfd's passed from the client and registered
-with the library. `libvfio-user` consumers can then trigger interrupts by
-writing to the eventfd.
+Device interrupts are implemented via eventfd's passed from the client and
+registered with the library. `libvfio-user` consumers can then trigger
+interrupts by writing to the eventfd. MMIO writes can also be handled in an
+efficient way via triggering server-side eventfds.
 
 Building libvfio-user
 =====================
