@@ -361,12 +361,12 @@ def test_msix_pending_signalled_when_eventfd_set(mock_msix_pba):
     # eventfds set up while MSI-X is disabled: the vector stays pending
     mock_msix_pba.reset_mock()
     set_msix_eventfds(efds)
-    set_msix_eventfds([])
     assert signalled(4) == 0
     mock_msix_pba.assert_not_called()
 
     # enable MSI-X with the function unmasked: there is no eventfd to signal,
     # so the vector stays pending
+    set_msix_eventfds([])
     set_msix_flags(PCI_MSIX_FLAGS_ENABLE)
     mock_msix_pba.assert_not_called()
 
@@ -382,9 +382,9 @@ def test_msix_pending_signalled_when_eventfd_set(mock_msix_pba):
 def test_msix_function_mask_no_eventfd(mock_msix_pba):
     """
     Tests vfu_irq_trigger() for a vector that has no eventfd. With MSI-X
-    enabled and the function unmasked it fails with ENOENT (case 4 of its
+    enabled and the function unmasked it fails with ENOENT (case 3 of its
     documentation). With the function masked it returns 0 and the vector
-    becomes pending (case 3), to be signalled once the vector has an eventfd
+    becomes pending (case 2), to be signalled once the vector has an eventfd
     and the function is unmasked.
     """
     assert vfu_setup_msix_pba_callback(ctx) == 0

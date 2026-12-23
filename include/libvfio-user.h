@@ -699,20 +699,18 @@ vfu_setup_device_migration_callbacks(vfu_ctx_t *vfu_ctx,
  *
  * What the call does is decided by the first of these cases that applies:
  *
- *  1. @subindex is not below the largest of the interrupt counts set up with
- *     vfu_setup_device_nr_irqs(): the call fails with EINVAL.
- *  2. MSI-X is enabled and its table has no entry for the vector: the call
- *     fails with EINVAL.
- *  3. MSI-X is enabled and the MSI-X Function Mask is set: the call returns 0
- *     without signalling the interrupt, which becomes pending instead. The
- *     client doesn't need to have set up an eventfd for the vector yet.
- *  4. The client hasn't set up an eventfd for the vector: the call fails with
- *     ENOENT.
- *  5. Otherwise the interrupt is signalled.
+ *  1. @subindex is at or over the largest of the interrupt counts set up with
+ *     vfu_setup_device_nr_irqs(), or MSI-X is enabled and its table has no
+ *     entry for the vector: the call fails with EINVAL.
+ *  2. MSI-X is enabled and the MSI-X Function Mask is set: the call returns 0
+ *     and the interrupt becomes pending instead of being signalled, even if
+ *     the client hasn't set up an eventfd for the vector yet.
+ *  3. Otherwise the interrupt is signalled, or the call fails with ENOENT if
+ *     the client hasn't set up an eventfd for the vector.
  *
- * Cases 2 and 3 apply to the MSI-X capability that the library manages (one
- * added without VFU_CAP_FLAG_CALLBACK or VFU_CAP_FLAG_READONLY), not to any
- * other MSI-X capability.
+ * The MSI-X conditions apply to the MSI-X capability that the library manages
+ * (one added without VFU_CAP_FLAG_CALLBACK or VFU_CAP_FLAG_READONLY), not to
+ * any other MSI-X capability.
  *
  * A pending interrupt is signalled, and is no longer pending, once MSI-X is
  * enabled, the function isn't masked and the vector has an eventfd: the
