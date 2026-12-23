@@ -395,48 +395,71 @@ setup_vfio(struct proxy_data *p, int group_num, const char *bdf)
  * The vfio-user client will then unmask already unmask
  * irqs.
  */
-static void
-vfio_intx_unmask(struct proxy_data *p)
+static int
+vfio_intx_unmask(struct proxy_data *p, uint32_t flags, void *data)
 {
-    struct vfio_irq_set unmask = {
-        .argsz = sizeof(unmask),
-        .flags = VFIO_IRQ_SET_DATA_NONE | VFIO_IRQ_SET_ACTION_UNMASK,
-        .index = VFIO_PCI_INTX_IRQ_INDEX,
-        .start = 0,
-        .count = 1,
-    };
+    union {
+        struct vfio_irq_set irq_set;
+        char buf[sizeof(struct vfio_irq_set) + sizeof(int)];
+    } unmask = { 0 };
+    struct vfio_irq_set *irq_set = &unmask.irq_set;
+    int ret;
 
-    if (ioctl(p->device_fd, VFIO_DEVICE_SET_IRQS, &unmask) < 0) {
-        vfu_log(p->vfu_ctx, LOG_ERR, "INTx kernel unmask failed: %m");
+    irq_set->argsz = sizeof(*irq_set);
+    irq_set->flags = (flags & VFIO_IRQ_SET_DATA_TYPE_MASK) |
+                     VFIO_IRQ_SET_ACTION_UNMASK;
+    irq_set->index = VFIO_PCI_INTX_IRQ_INDEX;
+    irq_set->start = 0;
+    irq_set->count = 1;
+
+    switch (flags & VFIO_IRQ_SET_DATA_TYPE_MASK) {
+    case VFIO_IRQ_SET_DATA_BOOL:
+        irq_set->data[0] = *(uint8_t *)data;
+        irq_set->argsz += sizeof(uint8_t);
+        break;
+    case VFIO_IRQ_SET_DATA_EVENTFD:
+        if (data == NULL) {
+            return -EINVAL;
+        }
+        *(int *)irq_set->data = *(int *)data;
+        irq_set->argsz += sizeof(int);
+        break;
     }
+
+    if (ioctl(p->device_fd, VFIO_DEVICE_SET_IRQS, irq_set) < 0) {
+        ret = -errno;
+        vfu_log(p->vfu_ctx, LOG_ERR, "INTx kernel unmask failed: %m");
+        return ret;
+    }
+
+    return 0;
 }
 
 /*
  * Common callback function for vfu_setup_irq_state_callback.
  * allows using the same function for all IRQ types.
- * Callback assumes VFIO_IRQ_SET_DATA_NONE is set as it is
- * not possible to check.
- * Qemu will always set this flag when unmasking an IRQ.
+ * The flags and data are forwarded for INTx unmask.
  */
-static void
+static int
 proxy_irq_set_state(vfu_ctx_t *vfu_ctx, enum vfu_irq_type index, uint32_t start,
-                    uint32_t count, bool mask)
+                    uint32_t count, bool mask, uint32_t flags, void *data)
 {
     struct proxy_data *p = vfu_get_private(vfu_ctx);
     size_t set_sz;
     struct vfio_irq_set *irq_set;
     int *fds;
     size_t i, k;
+    int ret;
 
     /*
-     * Kernel VFIO only supports unmasking with.
-     * (flags & VFIO_IRQ_SET_DATA_NONE && start == 0 && count == 1)
+     * Kernel VFIO only supports masking and unmasking with
+     * start == 0 && count == 1.
      */
     if (start != 0 || count != 1) {
         vfu_log(vfu_ctx, LOG_ERR,
                 "IRQ type %s: start=%u count=%u not supported",
                 vfu_irq_idx_to_str(index), start, count);
-        return;
+        return -EINVAL;
     }
 
     if (mask) {
@@ -444,7 +467,7 @@ proxy_irq_set_state(vfu_ctx_t *vfu_ctx, enum vfu_irq_type index, uint32_t start,
             vfu_log(vfu_ctx, LOG_ERR,
                     "IRQ type %s cannot be masked because no IRQ type is active",
                     vfu_irq_idx_to_str(index));
-            return;
+            return -EINVAL;
         }
 
         /*
@@ -457,7 +480,7 @@ proxy_irq_set_state(vfu_ctx_t *vfu_ctx, enum vfu_irq_type index, uint32_t start,
         }
 
         vfu_log(vfu_ctx, LOG_DEBUG, "IRQ type %s masked.", vfu_irq_idx_to_str(index));
-        return;
+        return 0;
     }
 
     /*
@@ -469,7 +492,7 @@ proxy_irq_set_state(vfu_ctx_t *vfu_ctx, enum vfu_irq_type index, uint32_t start,
                 vfu_log(vfu_ctx, LOG_ERR,
                         "IRQ type %s unmasked while type %s is still active",
                         vfu_irq_idx_to_str(index), vfu_irq_idx_to_str(p->active_irq_type));
-                return;
+                return -EBUSY;
             }
         }
     }
@@ -484,8 +507,7 @@ proxy_irq_set_state(vfu_ctx_t *vfu_ctx, enum vfu_irq_type index, uint32_t start,
     if (index == VFU_INTX_IRQ) {
         for (i = 1; i < p->poll_fds_count; i++) {
             if (p->poll_fds[i].fd > 0) {
-                vfio_intx_unmask(p);
-                return;
+                return vfio_intx_unmask(p, flags, data);
             }
         }
     }
@@ -493,9 +515,10 @@ proxy_irq_set_state(vfu_ctx_t *vfu_ctx, enum vfu_irq_type index, uint32_t start,
     set_sz = sizeof(*irq_set) + p->irq_count[index] * sizeof(int);
     irq_set = calloc(1, set_sz);
     if (irq_set == NULL) {
+        ret = -errno;
         vfu_log(vfu_ctx, LOG_ERR, "IRQ type %s calloc failed: %m", vfu_irq_idx_to_str(index));
         assert(0 && "IRQ type calloc failed");
-        return;
+        return ret;
     }
 
     irq_set->argsz = set_sz;
@@ -511,10 +534,12 @@ proxy_irq_set_state(vfu_ctx_t *vfu_ctx, enum vfu_irq_type index, uint32_t start,
             vfu_log(vfu_ctx, LOG_WARNING,
                     "IRQ type %s vec %zu already unmasked (fd=%d)",
                     vfu_irq_idx_to_str(index), i, p->poll_fds[k].fd);
+            ret = -EBUSY;
             goto out_free;
         }
         p->poll_fds[k].fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
         if (p->poll_fds[k].fd < 0) {
+            ret = -errno;
             vfu_log(vfu_ctx, LOG_ERR,
                     "eventfd creation failed for IRQ type %s vec %zu: %m",
                     vfu_irq_idx_to_str(index), i);
@@ -525,22 +550,26 @@ proxy_irq_set_state(vfu_ctx_t *vfu_ctx, enum vfu_irq_type index, uint32_t start,
     }
 
     if (ioctl(p->device_fd, VFIO_DEVICE_SET_IRQS, irq_set) < 0) {
+        ret = -errno;
         vfu_log(vfu_ctx, LOG_ERR,
                 "VFIO_DEVICE_SET_IRQS type %s failed: %m", vfu_irq_idx_to_str(index));
     } else {
         vfu_log(vfu_ctx, LOG_DEBUG, "IRQ type %s unmasked", vfu_irq_idx_to_str(index));
+        ret = 0;
     }
 
 out_free:
     free(irq_set);
+    return ret;
 }
 
 #define DEFINE_IRQ_STATE_CB(name, irq_type) \
-static void \
+static int \
 name##_state_cb(vfu_ctx_t *vfu_ctx, uint32_t start, \
-                uint32_t count, bool mask) \
+                uint32_t count, bool mask, uint32_t flags, void *data) \
 { \
-    proxy_irq_set_state(vfu_ctx, irq_type, start, count, mask); \
+    return proxy_irq_set_state(vfu_ctx, irq_type, start, count, mask, flags, \
+                               data); \
 }
 
 DEFINE_IRQ_STATE_CB(intx, VFU_INTX_IRQ)
@@ -821,7 +850,7 @@ proxy_run(vfu_ctx_t *vfu_ctx)
                  * Unmask the interrupt if it's an INTx  (level triggered) interrupt.
                  */
                 if (p->active_irq_type == VFU_INTX_IRQ) {
-                    vfio_intx_unmask(p);
+                    vfio_intx_unmask(p, VFIO_IRQ_SET_DATA_NONE, NULL);
                 }
             } else if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
                 vfu_log(vfu_ctx, LOG_ERR, "IRQ eventfd read: %m");

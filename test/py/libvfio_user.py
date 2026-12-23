@@ -753,8 +753,9 @@ lib.vfu_create_ioeventfd.argtypes = (c.c_void_p, c.c_uint32, c.c_int,
 
 lib.vfu_device_quiesced.argtypes = (c.c_void_p, c.c_int)
 
-vfu_dev_irq_state_cb_t = c.CFUNCTYPE(None, c.c_void_p, c.c_uint32,
-                                     c.c_uint32, c.c_bool, use_errno=True)
+vfu_dev_irq_state_cb_t = c.CFUNCTYPE(c.c_int, c.c_void_p, c.c_uint32,
+                                     c.c_uint32, c.c_bool, c.c_uint32,
+                                     c.c_void_p, use_errno=True)
 lib.vfu_setup_irq_state_callback.argtypes = (c.c_void_p, c.c_int,
                                              vfu_dev_irq_state_cb_t)
 
@@ -1283,13 +1284,13 @@ def vfu_setup_device_nr_irqs(ctx, irqtype, count):
     return lib.vfu_setup_device_nr_irqs(ctx, irqtype, count)
 
 
-def irq_state(ctx, start, count, mask):
-    pass
+def irq_state(ctx, start, count, mask, flags, data):
+    return 0
 
 
 @vfu_dev_irq_state_cb_t
-def __irq_state(ctx, start, count, mask):
-    irq_state(ctx, start, count, mask)
+def __irq_state(ctx, start, count, mask, flags, data):
+    return irq_state(ctx, start, count, mask, flags, data)
 
 
 def vfu_setup_irq_state_callback(ctx, irqtype, cb=__irq_state):
