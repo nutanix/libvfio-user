@@ -119,6 +119,8 @@ PCI_CAP_MSI_SIZEOF = 24  # size of MSI registers
 # MSI-X registers
 PCI_MSIX_FLAGS = 2  # Message Control
 PCI_MSIX_TABLE = 4  # Table offset
+PCI_MSIX_PBA = 8  # Pending Bit Array offset
+PCI_MSIX_ENTRY_SIZE = 16  # size of an MSI-X table entry
 PCI_MSIX_FLAGS_QSIZE = 0x07ff  # Table size
 PCI_MSIX_FLAGS_MASKALL = 0x4000  # Mask all vectors for this function
 PCI_MSIX_FLAGS_ENABLE = 0x8000  # MSI-X enable
@@ -757,6 +759,8 @@ vfu_dev_irq_state_cb_t = c.CFUNCTYPE(None, c.c_void_p, c.c_uint32,
                                      c.c_uint32, c.c_bool, use_errno=True)
 lib.vfu_setup_irq_state_callback.argtypes = (c.c_void_p, c.c_int,
                                              vfu_dev_irq_state_cb_t)
+vfu_msix_pba_cb_t = c.CFUNCTYPE(None, c.c_void_p, c.c_void_p, c.c_size_t)
+lib.vfu_setup_msix_pba_callback.argtypes = (c.c_void_p, vfu_msix_pba_cb_t)
 
 
 def to_byte(val):
@@ -1295,6 +1299,20 @@ def __irq_state(ctx, start, count, mask):
 def vfu_setup_irq_state_callback(ctx, irqtype, cb=__irq_state):
     assert ctx is not None
     return lib.vfu_setup_irq_state_callback(ctx, irqtype, cb)
+
+
+def msix_pba(ctx, pba):
+    pass
+
+
+@vfu_msix_pba_cb_t
+def __msix_pba(ctx, pba, size):
+    msix_pba(ctx, c.string_at(pba, size))
+
+
+def vfu_setup_msix_pba_callback(ctx, cb=__msix_pba):
+    assert ctx is not None
+    return lib.vfu_setup_msix_pba_callback(ctx, cb)
 
 
 def vfu_pci_init(ctx, pci_type=VFU_PCI_TYPE_EXPRESS,

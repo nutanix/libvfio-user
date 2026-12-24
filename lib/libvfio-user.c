@@ -1834,6 +1834,10 @@ vfu_realize_ctx(vfu_ctx_t *vfu_ctx)
         }
     }
 
+    if (pci_caps_realize_msix(vfu_ctx) != 0) {
+        return -1;
+    }
+
     if (vfu_ctx->pci.nr_caps != 0) {
         vfu_ctx->pci.config_space->hdr.sts.cl = 0x1;
     }
@@ -1933,6 +1937,9 @@ vfu_destroy_ctx(vfu_ctx_t *vfu_ctx)
     free_sparse_mmap_areas(vfu_ctx);
     free_regions(vfu_ctx);
     free(vfu_ctx->migration);
+    if (vfu_ctx->irqs != NULL) {
+        free(vfu_ctx->irqs->msix_pba);
+    }
     free(vfu_ctx->irqs);
     free(vfu_ctx->uuid);
     free(vfu_ctx);
@@ -1990,6 +1997,7 @@ vfu_create_ctx(vfu_trans_t trans, const char *path, int flags, void *pvt,
     vfu_ctx->flags = flags;
     vfu_ctx->log_level = LOG_ERR;
     vfu_ctx->pci_cap_exp_off = -1;
+    vfu_ctx->pci_cap_msix_off = -1;
 
     vfu_ctx->uuid = strdup(path);
     if (vfu_ctx->uuid == NULL) {
@@ -2345,6 +2353,16 @@ vfu_setup_irq_state_callback(vfu_ctx_t *vfu_ctx, enum vfu_dev_irq_type type,
     }
 
     vfu_ctx->irq_state_cbs[type] = cb;
+
+    return 0;
+}
+
+EXPORT int
+vfu_setup_msix_pba_callback(vfu_ctx_t *vfu_ctx, vfu_msix_pba_cb_t *cb)
+{
+    assert(vfu_ctx != NULL);
+
+    vfu_ctx->msix_pba_cb = cb;
 
     return 0;
 }

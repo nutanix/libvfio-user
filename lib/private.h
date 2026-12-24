@@ -94,6 +94,15 @@ typedef struct {
     int         err_efd;    /* eventfd for irq err */
     int         req_efd;    /* eventfd for irq req */
     uint32_t    max_ivs;    /* maximum number of ivs supported */
+    /*
+     * Pending bits of the MSI-X vectors triggered while the MSI-X Function
+     * Mask is set, laid out as the MSI-X PBA: one bit for each of the
+     * msix_nr_vectors entries of the MSI-X table. Allocated when the context
+     * is realized if there is an MSI-X capability managed by the library, that
+     * is if vfu_ctx->pci_cap_msix_off >= 0.
+     */
+    uint64_t    *msix_pba;
+    uint32_t    msix_nr_vectors;
     int         efds[0];    /* must be last */
 } vfu_irqs_t;
 
@@ -182,11 +191,17 @@ struct vfu_ctx {
 
     uint32_t                irq_count[VFU_DEV_NUM_IRQS];
     vfu_dev_irq_state_cb_t  *irq_state_cbs[VFU_DEV_NUM_IRQS];
+    vfu_msix_pba_cb_t       *msix_pba_cb;
     vfu_irqs_t              *irqs;
     bool                    realized;
     vfu_dev_type_t          dev_type;
 
     ssize_t                 pci_cap_exp_off;
+    /*
+     * Offset of the MSI-X capability managed by the library, or -1. Set by
+     * pci_caps_realize_msix() once the pending bits have been allocated.
+     */
+    ssize_t                 pci_cap_msix_off;
 };
 
 typedef struct ioeventfd {
