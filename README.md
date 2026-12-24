@@ -9,20 +9,6 @@ for implementing such servers.
 
 ![vfio-user example block diagram](docs/libvfio-user.png)
 
-[VFIO](https://www.kernel.org/doc/Documentation/vfio.txt) is a kernel facility
-for providing secure access to PCI devices in userspace (including pass-through
-to a VM). With `vfio-user`, instead of talking to the kernel, all interactions
-are done in userspace, without requiring any kernel component; the kernel `VFIO`
-implementation is not used at all for a `vfio-user` device.
-
-Put another way, `vfio-user` is to VFIO as
-[vhost-user](https://www.qemu.org/docs/master/interop/vhost-user.html) is to
-`vhost`.
-
-The `vfio-user` protocol is intentionally modelled after the VFIO `ioctl()`
-interface, and shares many of its definitions.  However, there is not an exact
-equivalence: for example, IOMMU groups are not represented in `vfio-user`.
-
 There many different purposes you might put this library to, such as prototyping
 novel devices, testing frameworks, implementing alternatives to qemu's device
 emulation, adapting a device class to work over a network, etc.
@@ -32,21 +18,15 @@ Applications using libvfio-user provide a description of the device (eg. region 
 IRQ information) and as set of callbacks which are invoked by `libvfio-user` when
 those regions are accessed.
 
-Memory Mapping the Device
--------------------------
+The device can access client memory buffers (often guest VM memory) via shared
+memory or socket messages; the device driver can also allow parts of the virtual
+device to be memory mapped by the virtual machine (e.g. the PCI BARs).
+See [memory mapping](./docs/memory-mapping.md).
 
-The device driver can allow parts of the virtual device to be memory mapped by
-the virtual machine (e.g. the PCI BARs). The business logic needs to implement
-the mmap callback and reply to the request passing the memory address whose
-backing pages are then used to satisfy the original mmap call; [more details
-here](./docs/memory-mapping.md).
-
-Interrupts
-----------
-
-Interrupts are implemented via eventfd's passed from the client and registered
-with the library. `libvfio-user` consumers can then trigger interrupts by
-writing to the eventfd.
+Device interrupts are implemented via eventfd's passed from the client and
+registered with the library. `libvfio-user` consumers can then trigger
+interrupts by writing to the eventfd. MMIO writes can also be handled in an
+efficient way via triggering server-side eventfds.
 
 Building libvfio-user
 =====================
@@ -84,6 +64,31 @@ SPDK
 
 SPDK uses `libvfio-user` to implement a virtual NVMe controller: see
 [SPDK and libvfio-user](docs/spdk.md) for more details.
+
+Documentation
+=============
+
+Further documentation is available in the [docs](docs/) directory:
+
+* [Developing with libvfio-user](docs/develop.md): API overview and notes
+  for developers using the library.
+* [Examples](docs/examples.md): the sample servers in the
+  [samples](samples/) directory.
+* [ioregionfd](docs/ioregionfd.md): background on ioregionfd and shadow
+  ioeventfd, including the shadow ioeventfd sample.
+* [libvirt](docs/libvirt.md): configuring vfio-user devices in a libvirt
+  domain.
+* [Accessing memory with libvfio-user](docs/memory-mapping.md): guest DMA
+  regions and memory mapping.
+* [qemu usage walkthrough](docs/qemu.md): step-by-step instructions for
+  using libvfio-user with qemu.
+* [Shadow ioeventfd](docs/shadow_ioeventfd.md): reducing the cost of MMIO
+  writes in vfio-user.
+* [SPDK and libvfio-user](docs/spdk.md): the SPDK virtual NVMe controller
+  built on libvfio-user.
+* [Testing](docs/testing.md): the test suites and how to run them.
+* [Relationship between vfio and vfio-user](docs/vfio.md): how vfio-user
+  relates to the kernel VFIO facility.
 
 Developing with the library
 ===========================
@@ -127,3 +132,21 @@ userspace.  Normally, VFIO mdev devices require a kernel module; `muser`
 implemented a small kernel module that forwarded onto userspace. The old
 kernel-module-based implementation can be found in the [kmod
 branch](https://github.com/nutanix/muser/tree/kmod).
+
+Talks and Presentations
+=======================
+
+Here's a non-exhaustive list of talks and presentations on vfio-user and
+libvfio-user:
+
+- [muser: Mediated User Space Device (KVM Forum 2019)](https://www.youtube.com/watch?v=5p4RcGihI6s&list=PLW3ep1uCIRfwwtvUS1Pco6Y0X-5tykpyG&index=34&pp=iAQB)
+- [VFIO User - Using VFIO as the IPC Protocol in Multi-process QEMU (KVM Forum 2021)](https://www.youtube.com/watch?v=NBT8rImx3VE)
+- [High Performance NVMe Offloading in SPDK Using the New vfio-user Protocol (KVM Forum 2021)](https://www.youtube.com/watch?v=0u2qYEjWLNc&list=PLbzoR-pLrL6q4ZzA4VRpy42Ua4-D2xHUR&index=36&pp=iAQB)
+- [libvfio-user: Status Update (KVM Forum 2021)](https://www.youtube.com/watch?v=j6DMYHDL1Z8&list=PLbzoR-pLrL6q4ZzA4VRpy42Ua4-D2xHUR&index=34&pp=iAQB)
+- [Live Migrating VFIO, vhost-user, and vfio-user Devices (KVM Forum 2021)](https://www.youtube.com/watch?v=L9B5mYVr3ow&list=PLbzoR-pLrL6q4ZzA4VRpy42Ua4-D2xHUR&index=30&pp=iAQB)
+- [Virtualized NVMe Devices with Vfio-User (SPDK Virtual Forum 2021)](https://www.youtube.com/watch?v=VcgnZDXiJls)
+- [High Performance NVMe Virtualization with SPDK and vfio-user (SNIA SDC2021)](https://www.youtube.com/watch?v=vXubQC5uaDA&list=PLH_ag5Km-YUbveQ0cD-JD8xP0F-1R98UF&index=66)
+- [Virtio Devices Emulation in SPDK Based on Vfio-User Protocol (KVM Forum 2022)](https://www.youtube.com/watch?v=vz2kbCrUZf0&list=PLbzoR-pLrL6qWL3v2KOcvwZ54-w0z5uXV&index=43&pp=iAQB)
+- [Shadow ioeventfd: Accelerating MMIO in vfio-user with Kernel-Assisted Dispatch (KVM Forum 2025)](https://www.youtube.com/watch?v=dBllBwdAlL8&list=PLW3ep1uCIRfxwmllXTOA2txfDWN6vUOHp&index=38)
+- [Emulating an RDMA NIC in User-Space with vfio-user (SNIA SDC2026)](https://www.youtube.com/watch?v=rz7ivzdRc-k&list=PLIyeEj9TLico&index=74)
+- [For Whom the Doorbell Tolls, GPU-Initiated Key-Value Storage on Ceph (Ceph Tech Talk 2026)](https://www.youtube.com/watch?is=2OwKKbj4zmvvA9Jf&v=Z7zuATuBORw&feature=youtu.be)
