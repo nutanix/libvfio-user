@@ -20,6 +20,9 @@ Development is also discussed on Slack (see the project README).
   protocol definition lives and because QEMU itself may require modifications.
   You are welcome to discuss protocol changes in libvfio-user first before
   taking it to the mailing list.
+* When addressing review comments, don't force push, instead add a fixup commit
+  explaining which review comments you addressed and how. Fixup commits will
+  be squashed before merging.
 
 ## AI-assisted contributions
 
