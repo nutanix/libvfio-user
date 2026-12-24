@@ -378,6 +378,8 @@ def test_device_set_irqs_disable_range():
 def test_irq_state(mock_irq_state):
     assert mock_irq_state.call_count == 0
 
+    mock_irq_state.return_value = 0
+
     payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_DATA_NONE |
                            VFIO_IRQ_SET_ACTION_MASK,
                            index=VFU_DEV_MSIX_IRQ,
@@ -385,7 +387,80 @@ def test_irq_state(mock_irq_state):
 
     msg(ctx, client.sock, VFIO_USER_DEVICE_SET_IRQS, payload)
 
-    mock_irq_state.assert_called_with(ANY, 0, 1, True)
+    mock_irq_state.assert_called_with(ANY, 0, 1, True,
+                                      VFIO_IRQ_SET_DATA_NONE |
+                                      VFIO_IRQ_SET_ACTION_MASK, None)
+
+    assert mock_irq_state.call_count == 1
+
+
+@patch('libvfio_user.irq_state')
+def test_irq_state_data_bool(mock_irq_state):
+    """
+    Checks that an IRQ state callback receives boolean data.
+    """
+
+    def check_irq_state(ctx, start, count, mask, flags, data):
+        assert start == 0
+        assert count == 1
+        assert not mask
+        assert flags == (VFIO_IRQ_SET_DATA_BOOL |
+                         VFIO_IRQ_SET_ACTION_UNMASK)
+        assert c.cast(data, c.POINTER(c.c_uint8))[0] == 1
+        return 0
+
+    mock_irq_state.side_effect = check_irq_state
+
+    payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_DATA_BOOL |
+                           VFIO_IRQ_SET_ACTION_UNMASK,
+                           index=VFU_DEV_MSIX_IRQ,
+                           start=0, count=1)
+    payload = bytes(payload) + struct.pack("B", 1)
+
+    msg(ctx, client.sock, VFIO_USER_DEVICE_SET_IRQS, payload)
+
+
+@patch('libvfio_user.irq_state')
+def test_irq_state_data_eventfd(mock_irq_state):
+    """
+    Checks that an IRQ state callback receives eventfd data.
+    """
+
+    fd = eventfd()
+
+    def check_irq_state(ctx, start, count, mask, flags, data):
+        assert start == 0
+        assert count == 1
+        assert not mask
+        assert flags == (VFIO_IRQ_SET_DATA_EVENTFD |
+                         VFIO_IRQ_SET_ACTION_UNMASK)
+        assert fds_are_same(c.cast(data, c.POINTER(c.c_int))[0], fd)
+        return 0
+
+    mock_irq_state.side_effect = check_irq_state
+
+    payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_DATA_EVENTFD |
+                           VFIO_IRQ_SET_ACTION_UNMASK,
+                           index=VFU_DEV_MSIX_IRQ,
+                           start=0, count=1)
+
+    msg(ctx, client.sock, VFIO_USER_DEVICE_SET_IRQS, payload, fds=[fd])
+
+    os.close(fd)
+
+
+@patch('libvfio_user.irq_state', return_value=-errno.EBUSY)
+def test_irq_state_error(mock_irq_state):
+    """
+    Checks that an IRQ state callback error is returned to the client.
+    """
+
+    payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_DATA_NONE |
+                           VFIO_IRQ_SET_ACTION_UNMASK,
+                           index=VFU_DEV_MSIX_IRQ,
+                           start=0, count=1)
+
+    msg(ctx, client.sock, VFIO_USER_DEVICE_SET_IRQS, payload, errno.EBUSY)
 
     assert mock_irq_state.call_count == 1
 

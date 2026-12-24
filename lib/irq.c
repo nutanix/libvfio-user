@@ -140,17 +140,18 @@ irqs_reset(vfu_ctx_t *vfu_ctx)
     }
 }
 
-static void
-irqs_set_state(vfu_ctx_t *vfu_ctx, struct vfio_irq_set *irq_set)
+static int
+irqs_set_state(vfu_ctx_t *vfu_ctx, struct vfio_irq_set *irq_set, void *data)
 {
     vfu_dev_irq_state_cb_t *cb = NULL;
     uint32_t irq_action;
     bool mask = false;
+    int ret;
 
     assert(irq_set->index < VFU_DEV_NUM_IRQS);
     cb = vfu_ctx->irq_state_cbs[irq_set->index];
     if (cb == NULL) {
-        return;
+        return 0;
     }
 
     assert((irq_set->start + irq_set->count) <=
@@ -163,7 +164,14 @@ irqs_set_state(vfu_ctx_t *vfu_ctx, struct vfio_irq_set *irq_set)
 
     mask = (irq_action & VFIO_IRQ_SET_ACTION_MASK) ? true : false;
 
-    cb(vfu_ctx, irq_set->start, irq_set->count, mask);
+    ret = cb(vfu_ctx, irq_set->start, irq_set->count, mask, irq_set->flags,
+             data);
+    assert(ret <= 0);
+    if (ret < 0) {
+        return ERROR_INT(-ret);
+    }
+
+    return 0;
 }
 
 static int *
@@ -376,6 +384,7 @@ handle_device_set_irqs(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg)
 {
     struct vfio_irq_set *irq_set = msg->in.iov.iov_base;
     uint32_t data_type;
+    void *data;
     int ret;
 
     assert(vfu_ctx != NULL);
@@ -386,16 +395,20 @@ handle_device_set_irqs(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg)
         return ret;
     }
 
+    data_type = irq_set->flags & VFIO_IRQ_SET_DATA_TYPE_MASK;
+    if (data_type == VFIO_IRQ_SET_DATA_BOOL) {
+        data = irq_set + 1;
+    } else {
+        data = msg->in.fds;
+    }
+
     switch (irq_set->flags & VFIO_IRQ_SET_ACTION_TYPE_MASK) {
     case VFIO_IRQ_SET_ACTION_MASK:
     case VFIO_IRQ_SET_ACTION_UNMASK:
-        irqs_set_state(vfu_ctx, irq_set);
-        return 0;
+        return irqs_set_state(vfu_ctx, irq_set, data);
     case VFIO_IRQ_SET_ACTION_TRIGGER:
         break;
     }
-
-    data_type = irq_set->flags & VFIO_IRQ_SET_DATA_TYPE_MASK;
 
     if ((data_type == VFIO_IRQ_SET_DATA_NONE && irq_set->count == 0) ||
         (data_type == VFIO_IRQ_SET_DATA_EVENTFD && msg->in.nr_fds == 0)) {
@@ -411,10 +424,9 @@ handle_device_set_irqs(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg)
     case VFIO_IRQ_SET_DATA_NONE:
         return irqs_set_data_none(vfu_ctx, irq_set);
     case VFIO_IRQ_SET_DATA_EVENTFD:
-        return irqs_set_data_eventfd(vfu_ctx, irq_set, msg->in.fds);
+        return irqs_set_data_eventfd(vfu_ctx, irq_set, data);
     case VFIO_IRQ_SET_DATA_BOOL:
-        return irqs_set_data_bool(vfu_ctx, irq_set, irq_set + 1);
-        break;
+        return irqs_set_data_bool(vfu_ctx, irq_set, data);
     default:
         // we already checked this
         abort();

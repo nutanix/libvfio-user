@@ -581,9 +581,20 @@ vfu_setup_device_nr_irqs(vfu_ctx_t *vfu_ctx, enum vfu_dev_irq_type type,
  * @start: starting IRQ vector
  * @count: number of vectors
  * @mask: indicates if the IRQ is masked or unmasked
+ * @flags: the VFIO_IRQ_SET_* flags sent by the client. The data type is
+ *         VFIO_IRQ_SET_DATA_TYPE_MASK & flags.
+ * @data: depends on the data type in @flags:
+ *        - VFIO_IRQ_SET_DATA_NONE: NULL
+ *        - VFIO_IRQ_SET_DATA_BOOL: an array of @count uint8_t values
+ *        - VFIO_IRQ_SET_DATA_EVENTFD: an array of @count file descriptors,
+ *          or NULL if the client sent none.
+ *
+ * @returns 0 on success, -errno on error. The errno value is returned to the
+ * client as the error of the request.
  */
-typedef void (vfu_dev_irq_state_cb_t)(vfu_ctx_t *vfu_ctx, uint32_t start,
-                                      uint32_t count, bool mask);
+typedef int (vfu_dev_irq_state_cb_t)(vfu_ctx_t *vfu_ctx, uint32_t start,
+                                     uint32_t count, bool mask,
+                                     uint32_t flags, void *data);
 
 /**
  * Set up IRQ state change callback. When libvfio-user is notified of a
