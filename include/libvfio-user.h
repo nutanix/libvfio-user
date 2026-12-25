@@ -131,6 +131,11 @@ vfu_create_ctx(vfu_trans_t trans, const char *path,
  * register a reset callback via vfu_setup_device_reset_cb()
  * before realization, otherwise realization fails with EINVAL.
  *
+ * Devices with an MSI-X capability must set the VFU_DEV_MSIX_IRQ count to the
+ * number of entries in the MSI-X table (Table Size + 1) via
+ * vfu_setup_device_nr_irqs() before realization, otherwise realization fails
+ * with EINVAL.
+ *
  * If realization fails, the context must not be used again, other than to
  * destroy it with vfu_destroy_ctx(): in particular, vfu_realize_ctx() must not
  * be called on it again.
@@ -566,7 +571,11 @@ enum vfu_dev_irq_type {
  * @vfu_ctx: the libvfio-user context
  * @type: IRQ type (VFU_DEV_INTX_IRQ ... VFU_DEV_REQ_IRQ)
  * @count: number of irqs. For VFU_DEV_MSI_IRQ this must be 0 or a power of two
- *         up to 32, and for VFU_DEV_MSIX_IRQ at most 2048.
+ *         up to 32, and for VFU_DEV_MSIX_IRQ at most 2048. If the device has an
+ *         MSI-X capability, the VFU_DEV_MSIX_IRQ count must be the number of
+ *         entries in its MSI-X table, otherwise vfu_realize_ctx() fails.
+ *
+ * Calling this after successful vfu_realize_ctx() fails with EINVAL.
  *
  * Returns 0 on success, -1 on error with errno set.
  */
