@@ -1,0 +1,59 @@
+# Build stage: compiles libvfio-user and the proxy. The compilers, source and
+# build files stay here; only the library and proxy are copied into "setup",
+# keeping the final image small (it's copied into the VM on every run).
+FROM registry.fedoraproject.org/fedora:45 AS build
+
+RUN dnf install -y gcc meson ninja-build pkgconf-pkg-config \
+        json-c-devel libcmocka-devel guestfs-tools wget && \
+    dnf clean all
+
+RUN wget https://download.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2 \
+    -O /var/tmp/fedora-45.qcow2
+
+# Edit the first boot command of the nested VM
+# Talk to the host's guestfwd script over the test device (10.0.2.0/24 is only
+# reachable through it): read its line ("hello"), append " world" and send
+# it back.
+ARG IP
+ARG PORT
+RUN LIBGUESTFS_BACKEND=direct virt-customize \
+    -a /var/tmp/fedora-45.qcow2 \
+    --no-network \
+    --root-password password:password \
+    --firstboot-command "\
+        until ip a | grep 'state UP'; do sleep 1; done; \
+        exec 3<>\"/dev/tcp/${IP}/${PORT}\"; \
+        read -r line <&3; \
+        echo \"received: \$line\"; \
+        echo \"\$line world\" >&3; \
+        echo \"sent: \$line world\"; \
+        nohup shutdown now &"
+
+COPY . /libvfio-user
+WORKDIR /libvfio-user
+
+RUN meson setup build --prefix=/usr && \
+    meson install -C build
+
+# Setup the runtime tools and the nested VM. The slow steps (download and editing the image)
+# come before the COPY --from=build lines, so changing
+# libvfio-user only reruns anything after the copies.
+FROM registry.fedoraproject.org/fedora:45 AS setup
+
+RUN dnf install -y json-c kmod pciutils util-linux kernel systemd grub2-pc qemu-kvm && \
+    dnf clean all
+
+# Add GRUB config to see console output
+COPY <<EOF /etc/default/grub
+GRUB_TIMEOUT=0
+GRUB_TIMEOUT_STYLE=hidden
+GRUB_CMDLINE_LINUX="rw console=tty0 console=ttyS0,115200n8"
+EOF
+
+COPY --from=build /var/tmp/fedora-45.qcow2 /var/lib/libvirt/images/fedora-45.qcow2
+
+COPY --chmod=755 test/test-vfio-user-proxy/entrypoint.sh \
+                 /usr/local/bin/entrypoint.sh
+
+COPY --from=build /usr/lib64/libvfio-user.so* /usr/lib64/
+COPY --from=build /libvfio-user/build/samples/vfio-user-proxy /usr/bin/
