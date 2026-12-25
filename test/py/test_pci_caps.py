@@ -146,6 +146,9 @@ def test_pci_cap_add_second_msi_msix(cap, other):
     other_pos = vfu_pci_add_capability(ctx, pos=0, flags=0, data=other)
     assert other_pos == PCI_STD_HEADER_SIZEOF + len(cap)
 
+    # MSIX_CAP has a table with one entry
+    assert vfu_setup_device_nr_irqs(ctx, VFU_DEV_MSIX_IRQ, 1) == 0
+
     ret = vfu_realize_ctx(ctx)
     assert ret == 0
 
@@ -465,6 +468,7 @@ def test_pci_cap_write_msix():
                                                   to_byte(PCI_CAP_ID_MSIX),
                                                   b'\0', 0, 0, 0))
     assert pos == cap_offsets[0]
+    assert vfu_setup_device_nr_irqs(ctx, VFU_DEV_MSIX_IRQ, 1) == 0
 
     ret = vfu_realize_ctx(ctx)
     assert ret == 0
@@ -524,6 +528,7 @@ def test_pci_cap_write_msix_past_end(mock_pci_region_cb):
                                                   to_byte(PCI_CAP_ID_MSIX),
                                                   b'\0', 0, 0, 0))
     assert pos == cap_offsets[0]
+    assert vfu_setup_device_nr_irqs(ctx, VFU_DEV_MSIX_IRQ, 1) == 0
 
     ret = vfu_realize_ctx(ctx)
     assert ret == 0
@@ -614,6 +619,8 @@ def add_msi_msix_caps():
                            data=struct.pack("<ccHII",
                                             to_byte(PCI_CAP_ID_MSIX), b'\0',
                                             MSIX_FLAGS_RO, 0, 0))
+    assert vfu_setup_device_nr_irqs(ctx, VFU_DEV_MSIX_IRQ,
+                                    MSIX_FLAGS_RO + 1) == 0
 
 
 def enable_msi_msix(client):

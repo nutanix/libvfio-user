@@ -1758,6 +1758,7 @@ vfu_realize_ctx(vfu_ctx_t *vfu_ctx)
 {
     vfu_reg_info_t *cfg_reg;
     uint32_t max_ivs = 0, i;
+    size_t msix_off;
     size_t size;
 
     if (vfu_ctx->realized) {
@@ -1837,6 +1838,24 @@ vfu_realize_ctx(vfu_ctx_t *vfu_ctx)
     if (vfu_ctx->pci.nr_caps != 0) {
         vfu_ctx->pci.config_space->hdr.sts.cl = 0x1;
     }
+
+    msix_off = vfu_pci_find_capability(vfu_ctx, false, PCI_CAP_ID_MSIX);
+    if (msix_off != 0) {
+        struct msixcap *msix;
+        uint32_t table_size;
+
+        msix = (struct msixcap *)pci_config_space_ptr(vfu_ctx, msix_off);
+        // Table Size is encoded as N-1.
+        table_size = msix->mxc.ts + 1;
+
+        if (vfu_ctx->irq_count[VFU_DEV_MSIX_IRQ] != table_size) {
+            vfu_log(vfu_ctx, LOG_ERR,
+                    "MSI-X IRQ count %u doesn't match MSI-X table size %u",
+                    vfu_ctx->irq_count[VFU_DEV_MSIX_IRQ], table_size);
+            return ERROR_INT(EINVAL);
+        }
+    }
+
     if (vfu_ctx->pci_cap_exp_off >= 0) {
         struct pxcap *px;
 
@@ -2313,6 +2332,12 @@ vfu_setup_device_nr_irqs(vfu_ctx_t *vfu_ctx, enum vfu_dev_irq_type type,
 {
 
     assert(vfu_ctx != NULL);
+
+    if (vfu_ctx->realized) {
+        vfu_log(vfu_ctx, LOG_ERR,
+                "IRQ count can't be changed on a realized context");
+        return ERROR_INT(EINVAL);
+    }
 
     if (type >= VFU_DEV_NUM_IRQS) {
         vfu_log(vfu_ctx, LOG_ERR, "Invalid IRQ type index %u", type);
