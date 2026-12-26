@@ -166,7 +166,7 @@ irqs_set_state(vfu_ctx_t *vfu_ctx, struct vfio_irq_set *irq_set, void *data)
 
     ret = cb(vfu_ctx, irq_set->start, irq_set->count, mask, irq_set->flags,
              data);
-    assert(ret <= 0);
+
     if (ret < 0) {
         return ERROR_INT(-ret);
     }
