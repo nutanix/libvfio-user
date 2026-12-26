@@ -400,16 +400,13 @@ def test_irq_state_data_bool(mock_irq_state):
     Checks that an IRQ state callback receives boolean data.
     """
 
-    def check_irq_state(ctx, start, count, mask, flags, data):
-        assert start == 0
-        assert count == 1
-        assert not mask
-        assert flags == (VFIO_IRQ_SET_DATA_BOOL |
-                         VFIO_IRQ_SET_ACTION_UNMASK)
-        assert c.cast(data, c.POINTER(c.c_uint8))[0] == 1
+    data_value = []
+
+    def save_data(ctx, start, count, mask, flags, data):
+        data_value.append(c.cast(data, c.POINTER(c.c_uint8))[0])
         return 0
 
-    mock_irq_state.side_effect = check_irq_state
+    mock_irq_state.side_effect = save_data
 
     payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_DATA_BOOL |
                            VFIO_IRQ_SET_ACTION_UNMASK,
@@ -419,6 +416,12 @@ def test_irq_state_data_bool(mock_irq_state):
 
     msg(ctx, client.sock, VFIO_USER_DEVICE_SET_IRQS, payload)
 
+    mock_irq_state.assert_called_with(ANY, 0, 1, False,
+                                      VFIO_IRQ_SET_DATA_BOOL |
+                                      VFIO_IRQ_SET_ACTION_UNMASK, ANY)
+    assert mock_irq_state.call_count == 1
+    assert data_value == [1]
+
 
 @patch('libvfio_user.irq_state')
 def test_irq_state_data_eventfd(mock_irq_state):
@@ -427,17 +430,14 @@ def test_irq_state_data_eventfd(mock_irq_state):
     """
 
     fd = eventfd()
+    fd_is_same = []
 
-    def check_irq_state(ctx, start, count, mask, flags, data):
-        assert start == 0
-        assert count == 1
-        assert not mask
-        assert flags == (VFIO_IRQ_SET_DATA_EVENTFD |
-                         VFIO_IRQ_SET_ACTION_UNMASK)
-        assert fds_are_same(c.cast(data, c.POINTER(c.c_int))[0], fd)
+    def save_data(ctx, start, count, mask, flags, data):
+        fd_is_same.append(fds_are_same(c.cast(data, c.POINTER(c.c_int))[0],
+                                       fd))
         return 0
 
-    mock_irq_state.side_effect = check_irq_state
+    mock_irq_state.side_effect = save_data
 
     payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_DATA_EVENTFD |
                            VFIO_IRQ_SET_ACTION_UNMASK,
@@ -445,6 +445,12 @@ def test_irq_state_data_eventfd(mock_irq_state):
                            start=0, count=1)
 
     msg(ctx, client.sock, VFIO_USER_DEVICE_SET_IRQS, payload, fds=[fd])
+
+    mock_irq_state.assert_called_with(ANY, 0, 1, False,
+                                      VFIO_IRQ_SET_DATA_EVENTFD |
+                                      VFIO_IRQ_SET_ACTION_UNMASK, ANY)
+    assert mock_irq_state.call_count == 1
+    assert fd_is_same == [True]
 
     os.close(fd)
 
