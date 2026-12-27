@@ -42,6 +42,7 @@ argsz = len(vfio_irq_set())
 
 
 def test_device_set_irqs_setup():
+    """Set up a shared PCI device context, IRQ counts and connected client."""
     global ctx, client
 
     ctx = vfu_create_ctx(flags=LIBVFIO_USER_FLAG_ATTACH_NB)
@@ -67,6 +68,7 @@ def test_device_set_irqs_setup():
 
 
 def test_device_set_irqs_no_irq_set():
+    """Reject a SET_IRQS request with no IRQ set payload."""
     hdr = vfio_user_header(VFIO_USER_DEVICE_SET_IRQS, size=0)
     client.sock.send(hdr)
     vfu_run_ctx(ctx)
@@ -74,6 +76,7 @@ def test_device_set_irqs_no_irq_set():
 
 
 def test_device_set_irqs_short_write():
+    """Reject a payload shorter than the IRQ set structure."""
     payload = struct.pack("II", 0, 0)
 
     msg(ctx, client.sock, VFIO_USER_DEVICE_SET_IRQS, payload,
@@ -81,6 +84,7 @@ def test_device_set_irqs_short_write():
 
 
 def test_device_set_irqs_bad_argsz():
+    """Reject an argsz smaller than the IRQ set structure."""
     payload = vfio_irq_set(argsz=3, flags=VFIO_IRQ_SET_ACTION_TRIGGER |
                            VFIO_IRQ_SET_DATA_NONE, index=VFU_DEV_REQ_IRQ,
                            start=0, count=0)
@@ -90,6 +94,7 @@ def test_device_set_irqs_bad_argsz():
 
 
 def test_device_set_irqs_bad_index():
+    """Reject an IRQ type index outside the supported range."""
     payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_ACTION_TRIGGER |
                            VFIO_IRQ_SET_DATA_NONE, index=VFU_DEV_NUM_IRQS,
                            start=0, count=0)
@@ -99,6 +104,7 @@ def test_device_set_irqs_bad_index():
 
 
 def test_device_set_irqs_bad_flags_MASK_and_UNMASK():
+    """Reject a request that selects both MASK and UNMASK actions."""
     payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_ACTION_MASK |
                            VFIO_IRQ_SET_ACTION_UNMASK, index=VFU_DEV_MSIX_IRQ,
                            start=0, count=0)
@@ -108,6 +114,7 @@ def test_device_set_irqs_bad_flags_MASK_and_UNMASK():
 
 
 def test_device_set_irqs_bad_flags_DATA_NONE_and_DATA_BOOL():
+    """Reject a request that selects two incompatible data types."""
     payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_ACTION_MASK |
                            VFIO_IRQ_SET_DATA_NONE | VFIO_IRQ_SET_DATA_BOOL,
                            index=VFU_DEV_MSIX_IRQ, start=0, count=0)
@@ -117,6 +124,7 @@ def test_device_set_irqs_bad_flags_DATA_NONE_and_DATA_BOOL():
 
 
 def test_device_set_irqs_bad_start_count_range():
+    """Reject a range that extends past the last MSI-X vector."""
     payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_ACTION_MASK |
                            VFIO_IRQ_SET_DATA_NONE, index=VFU_DEV_MSIX_IRQ,
                            start=2047, count=2)
@@ -126,6 +134,7 @@ def test_device_set_irqs_bad_start_count_range():
 
 
 def test_device_set_irqs_bad_start_count_range2():
+    """Reject a range starting beyond the available MSI-X vectors."""
     payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_ACTION_MASK |
                            VFIO_IRQ_SET_DATA_NONE, index=VFU_DEV_MSIX_IRQ,
                            start=2049, count=1)
@@ -135,6 +144,7 @@ def test_device_set_irqs_bad_start_count_range2():
 
 
 def test_device_set_irqs_bad_start_count_range3():
+    """Reject an overflowing start-plus-count range."""
     payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_ACTION_TRIGGER |
                            VFIO_IRQ_SET_DATA_EVENTFD, index=VFU_DEV_MSIX_IRQ,
                            start=284, count=0xffffffff)
@@ -144,6 +154,7 @@ def test_device_set_irqs_bad_start_count_range3():
 
 
 def test_device_set_irqs_bad_action_for_err_irq():
+    """Reject masking an ERR IRQ, which only supports TRIGGER."""
     payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_ACTION_MASK |
                            VFIO_IRQ_SET_DATA_NONE, index=VFU_DEV_ERR_IRQ,
                            start=0, count=1)
@@ -153,6 +164,7 @@ def test_device_set_irqs_bad_action_for_err_irq():
 
 
 def test_device_set_irqs_bad_action_for_req_irq():
+    """Reject masking a REQ IRQ, which only supports TRIGGER."""
     payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_ACTION_MASK |
                            VFIO_IRQ_SET_DATA_NONE, index=VFU_DEV_REQ_IRQ,
                            start=0, count=1)
@@ -162,6 +174,7 @@ def test_device_set_irqs_bad_action_for_req_irq():
 
 
 def test_device_set_irqs_bad_start_count_range_for_err_irq():
+    """Reject a count greater than one for the single ERR IRQ."""
     payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_ACTION_TRIGGER |
                            VFIO_IRQ_SET_DATA_NONE, index=VFU_DEV_ERR_IRQ,
                            start=0, count=2)
@@ -171,6 +184,7 @@ def test_device_set_irqs_bad_start_count_range_for_err_irq():
 
 
 def test_device_set_irqs_bad_start_count_range_for_req_irq():
+    """Reject a count greater than one for the single REQ IRQ."""
     payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_ACTION_TRIGGER |
                            VFIO_IRQ_SET_DATA_NONE, index=VFU_DEV_REQ_IRQ,
                            start=0, count=2)
@@ -180,6 +194,7 @@ def test_device_set_irqs_bad_start_count_range_for_req_irq():
 
 
 def test_device_set_irqs_bad_start_for_count_0():
+    """Reject a zero-count request whose start is not zero."""
     payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_ACTION_MASK |
                            VFIO_IRQ_SET_DATA_NONE, index=VFU_DEV_MSIX_IRQ,
                            start=1, count=0)
@@ -189,6 +204,7 @@ def test_device_set_irqs_bad_start_for_count_0():
 
 
 def test_device_set_irqs_bad_action_for_count_0():
+    """Reject MASK with a zero count, which requires TRIGGER."""
     payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_ACTION_MASK |
                            VFIO_IRQ_SET_DATA_NONE, index=VFU_DEV_MSIX_IRQ,
                            start=0, count=0)
@@ -198,6 +214,7 @@ def test_device_set_irqs_bad_action_for_count_0():
 
 
 def test_device_set_irqs_bad_action_and_data_type_for_count_0():
+    """Reject TRIGGER with DATA_BOOL and a zero count."""
     payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_ACTION_TRIGGER |
                            VFIO_IRQ_SET_DATA_BOOL, index=VFU_DEV_MSIX_IRQ,
                            start=0, count=0)
@@ -207,6 +224,7 @@ def test_device_set_irqs_bad_action_and_data_type_for_count_0():
 
 
 def test_device_set_irqs_bad_fds_for_DATA_BOOL():
+    """Reject a file descriptor attached to a DATA_BOOL request."""
     payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_ACTION_TRIGGER |
                            VFIO_IRQ_SET_DATA_BOOL, index=VFU_DEV_MSIX_IRQ,
                            start=0, count=1)
@@ -222,6 +240,7 @@ def test_device_set_irqs_bad_fds_for_DATA_BOOL():
 
 
 def test_device_set_irqs_bad_fds_for_DATA_NONE():
+    """Reject a file descriptor attached to a DATA_NONE request."""
     payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_ACTION_TRIGGER |
                            VFIO_IRQ_SET_DATA_NONE, index=VFU_DEV_MSIX_IRQ,
                            start=0, count=1)
@@ -235,6 +254,7 @@ def test_device_set_irqs_bad_fds_for_DATA_NONE():
 
 
 def test_device_set_irqs_bad_fds_for_count_2():
+    """Reject one eventfd when the request specifies two vectors."""
     payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_ACTION_TRIGGER |
                            VFIO_IRQ_SET_DATA_EVENTFD, index=VFU_DEV_MSIX_IRQ,
                            start=0, count=2)
@@ -248,6 +268,7 @@ def test_device_set_irqs_bad_fds_for_count_2():
 
 
 def test_device_set_irqs_disable():
+    """Accept both ways of disabling the REQ IRQ without an eventfd."""
     payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_ACTION_TRIGGER |
                            VFIO_IRQ_SET_DATA_NONE, index=VFU_DEV_REQ_IRQ,
                            start=0, count=0)
@@ -262,6 +283,7 @@ def test_device_set_irqs_disable():
 
 
 def test_device_set_irqs_enable():
+    """Accept registering an eventfd for the first MSI-X vector."""
     payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_ACTION_TRIGGER |
                            VFIO_IRQ_SET_DATA_EVENTFD, index=VFU_DEV_MSIX_IRQ,
                            start=0, count=1)
@@ -272,6 +294,7 @@ def test_device_set_irqs_enable():
 
 
 def test_device_set_irqs_trigger_bool_too_small():
+    """Reject fewer Boolean data bytes than the requested vector count."""
     payload = vfio_irq_set(argsz=argsz + 1, flags=VFIO_IRQ_SET_ACTION_TRIGGER |
                            VFIO_IRQ_SET_DATA_BOOL, index=VFU_DEV_MSIX_IRQ,
                            start=0, count=2)
@@ -282,6 +305,7 @@ def test_device_set_irqs_trigger_bool_too_small():
 
 
 def test_device_set_irqs_trigger_bool_too_large():
+    """Reject more Boolean data bytes than the requested vector count."""
     payload = vfio_irq_set(argsz=argsz + 3, flags=VFIO_IRQ_SET_ACTION_TRIGGER |
                            VFIO_IRQ_SET_DATA_BOOL, index=VFU_DEV_MSIX_IRQ,
                            start=0, count=2)
@@ -292,6 +316,7 @@ def test_device_set_irqs_trigger_bool_too_large():
 
 
 def test_device_set_irqs_enable_update():
+    """Accept replacing the eventfd registered for MSI-X vector zero."""
     payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_ACTION_TRIGGER |
                            VFIO_IRQ_SET_DATA_EVENTFD, index=VFU_DEV_MSIX_IRQ,
                            start=0, count=1)
@@ -302,10 +327,12 @@ def test_device_set_irqs_enable_update():
 
 
 def test_device_set_irqs_enable_trigger_none():
+    """Trigger one vector using DATA_NONE and leave its neighbor unchanged."""
     payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_ACTION_TRIGGER |
                            VFIO_IRQ_SET_DATA_EVENTFD, index=VFU_DEV_MSIX_IRQ,
                            start=0, count=2)
 
+    # Nonzero initial counters let both eventfds be read without blocking.
     fd1 = eventfd(initval=4)
     fd2 = eventfd(initval=8)
 
@@ -322,10 +349,12 @@ def test_device_set_irqs_enable_trigger_none():
 
 
 def test_device_set_irqs_enable_trigger_bool():
+    """Trigger only the vector selected by the Boolean data array."""
     payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_ACTION_TRIGGER |
                            VFIO_IRQ_SET_DATA_EVENTFD, index=VFU_DEV_MSIX_IRQ,
                            start=0, count=2)
 
+    # Nonzero initial counters let both eventfds be read without blocking.
     fd1 = eventfd(initval=4)
     fd2 = eventfd(initval=8)
 
@@ -334,6 +363,7 @@ def test_device_set_irqs_enable_trigger_bool():
     payload = vfio_irq_set(argsz=argsz + 2, flags=VFIO_IRQ_SET_ACTION_TRIGGER |
                            VFIO_IRQ_SET_DATA_BOOL, index=VFU_DEV_MSIX_IRQ,
                            start=0, count=2)
+    # The Boolean array selects only the second of the two vectors.
     payload = bytes(payload) + struct.pack("??", False, True)
 
     msg(ctx, client.sock, VFIO_USER_DEVICE_SET_IRQS, payload)
@@ -362,6 +392,7 @@ def test_device_set_irqs_disable_range():
 
     msg(ctx, client.sock, VFIO_USER_DEVICE_SET_IRQS, payload)
 
+    # Disabling vectors 2 and 3 must leave the others registered.
     for i in (0, 1, 4):
         assert vfu_irq_trigger(ctx, i) == 0
         assert struct.unpack("Q", os.read(fds[i], 8))[0] == 1
@@ -376,6 +407,7 @@ def test_device_set_irqs_disable_range():
 
 @patch('libvfio_user.irq_state')
 def test_irq_state(mock_irq_state):
+    """Verify that masking an MSI-X vector invokes the state callback once."""
     assert mock_irq_state.call_count == 0
 
     payload = vfio_irq_set(argsz=argsz, flags=VFIO_IRQ_SET_DATA_NONE |
@@ -391,6 +423,7 @@ def test_irq_state(mock_irq_state):
 
 
 def test_device_set_irqs_cleanup():
+    """Destroy the shared device context after the IRQ tests."""
     vfu_destroy_ctx(ctx)
 
 # ex: set tabstop=4 shiftwidth=4 softtabstop=4 expandtab: #
