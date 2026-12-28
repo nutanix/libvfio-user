@@ -396,37 +396,18 @@ setup_vfio(struct proxy_data *p, int group_num, const char *bdf)
  * irqs.
  */
 static int
-vfio_intx_unmask(struct proxy_data *p, uint32_t flags, void *data)
+vfio_intx_unmask(struct proxy_data *p)
 {
-    union {
-        struct vfio_irq_set irq_set;
-        char buf[sizeof(struct vfio_irq_set) + sizeof(int)];
-    } unmask = { 0 };
-    struct vfio_irq_set *irq_set = &unmask.irq_set;
+    struct vfio_irq_set unmask = {
+        .argsz = sizeof(unmask),
+        .flags = VFIO_IRQ_SET_DATA_NONE | VFIO_IRQ_SET_ACTION_UNMASK,
+        .index = VFIO_PCI_INTX_IRQ_INDEX,
+        .start = 0,
+        .count = 1,
+    };
     int ret;
 
-    irq_set->argsz = sizeof(*irq_set);
-    irq_set->flags = (flags & VFIO_IRQ_SET_DATA_TYPE_MASK) |
-                     VFIO_IRQ_SET_ACTION_UNMASK;
-    irq_set->index = VFIO_PCI_INTX_IRQ_INDEX;
-    irq_set->start = 0;
-    irq_set->count = 1;
-
-    switch (flags & VFIO_IRQ_SET_DATA_TYPE_MASK) {
-    case VFIO_IRQ_SET_DATA_BOOL:
-        irq_set->data[0] = *(uint8_t *)data;
-        irq_set->argsz += sizeof(uint8_t);
-        break;
-    case VFIO_IRQ_SET_DATA_EVENTFD:
-        if (data == NULL) {
-            return -EINVAL;
-        }
-        *(int *)irq_set->data = *(int *)data;
-        irq_set->argsz += sizeof(int);
-        break;
-    }
-
-    if (ioctl(p->device_fd, VFIO_DEVICE_SET_IRQS, irq_set) < 0) {
+    if (ioctl(p->device_fd, VFIO_DEVICE_SET_IRQS, &unmask) < 0) {
         ret = -errno;
         vfu_log(p->vfu_ctx, LOG_ERR, "INTx kernel unmask failed: %m");
         return ret;
@@ -438,7 +419,6 @@ vfio_intx_unmask(struct proxy_data *p, uint32_t flags, void *data)
 /*
  * Common callback function for vfu_setup_irq_state_callback.
  * allows using the same function for all IRQ types.
- * The flags and data are forwarded for INTx unmask.
  */
 static int
 proxy_irq_set_state(vfu_ctx_t *vfu_ctx, enum vfu_irq_type index, uint32_t start,
@@ -451,14 +431,17 @@ proxy_irq_set_state(vfu_ctx_t *vfu_ctx, enum vfu_irq_type index, uint32_t start,
     size_t i, k;
     int ret;
 
+    (void)data;
+
     /*
-     * Kernel VFIO only supports masking and unmasking with
-     * start == 0 && count == 1.
+     * The proxy only supports masking and unmasking with
+     * VFIO_IRQ_SET_DATA_NONE, start == 0 and count == 1.
      */
-    if (start != 0 || count != 1) {
+    if ((flags & VFIO_IRQ_SET_DATA_TYPE_MASK) != VFIO_IRQ_SET_DATA_NONE ||
+        start != 0 || count != 1) {
         vfu_log(vfu_ctx, LOG_ERR,
-                "IRQ type %s: start=%u count=%u not supported",
-                vfu_irq_idx_to_str(index), start, count);
+                "IRQ type %s: flags=%#x start=%u count=%u not supported",
+                vfu_irq_idx_to_str(index), flags, start, count);
         return -EINVAL;
     }
 
@@ -507,7 +490,7 @@ proxy_irq_set_state(vfu_ctx_t *vfu_ctx, enum vfu_irq_type index, uint32_t start,
     if (index == VFU_INTX_IRQ) {
         for (i = 1; i < p->poll_fds_count; i++) {
             if (p->poll_fds[i].fd > 0) {
-                return vfio_intx_unmask(p, flags, data);
+                return vfio_intx_unmask(p);
             }
         }
     }
@@ -850,7 +833,7 @@ proxy_run(vfu_ctx_t *vfu_ctx)
                  * Unmask the interrupt if it's an INTx  (level triggered) interrupt.
                  */
                 if (p->active_irq_type == VFU_INTX_IRQ) {
-                    vfio_intx_unmask(p, VFIO_IRQ_SET_DATA_NONE, NULL);
+                    vfio_intx_unmask(p);
                 }
             } else if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
                 vfu_log(vfu_ctx, LOG_ERR, "IRQ eventfd read: %m");
