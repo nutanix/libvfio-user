@@ -1,6 +1,14 @@
 name: pull_request
 on: pull_request
 
+permissions:
+  contents: read
+
+# A newer run on the same ref cancels the in-progress one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   ubuntu-22:
     timeout-minutes: 10
@@ -72,3 +80,30 @@ jobs:
           git clone https://github.com/vlajos/misspell-fixer.git /misspell-fixer
       - name: run misspell-fixer
         run: /misspell-fixer/misspell-fixer -sv .
+  test-vfio-user-proxy:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      # Job taken from
+      # https://github.com/randax/talos-box/blob/research/gha-kvm-runners/docs/research-gha-kvm-runners.md
+      - name: Enable KVM group perms
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get -y install podman libguestfs-tools qemu-system-x86
+          # Create qemu-kvm so kvm is automatic
+          sudo ln -s "$(command -v qemu-system-x86_64)" /usr/local/bin/qemu-kvm
+          # libguestfs builds its appliance from the host kernel image,
+          # which is root-only readable by default.
+          sudo chmod 0644 /boot/vmlinuz* || true
+
+      - name: Run the test
+        run: ./test/test-vfio-user-proxy/test-vfio-user-proxy.sh
