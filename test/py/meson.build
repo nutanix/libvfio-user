@@ -38,6 +38,7 @@ python_tests = [
     'test_dma_unmap.py',
     'test_irq_trigger.py',
     'test_migration.py',
+    'test_msix_mask.py',
     'test_negotiate.py',
     'test_pci_caps.py',
     'test_pci_ext_caps.py',
