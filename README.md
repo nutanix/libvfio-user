@@ -72,6 +72,8 @@ Further documentation is available in the [docs](docs/) directory:
 
 * [Developing with libvfio-user](docs/develop.md): API overview and notes
   for developers using the library.
+* [Ecosystem](docs/ecosystem.md): projects and other uses of vfio-user and
+  libvfio-user.
 * [Examples](docs/examples.md): the sample servers in the
   [samples](samples/) directory.
 * [ioregionfd](docs/ioregionfd.md): background on ioregionfd and shadow
