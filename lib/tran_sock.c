@@ -528,7 +528,8 @@ tran_sock_recv_body(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg)
         return -1;
     }
 
-    ret = recv(ts->conn_fd, msg->in.iov.iov_base, msg->in.iov.iov_len, 0);
+    ret = recv(ts->conn_fd, msg->in.iov.iov_base, msg->in.iov.iov_len,
+               MSG_WAITALL);
 
     if (ret < 0) {
         ret = errno;
