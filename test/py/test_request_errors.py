@@ -31,6 +31,7 @@ from unittest.mock import patch
 from libvfio_user import *
 import errno
 import os
+import threading
 
 ctx = None
 client = None
@@ -156,6 +157,34 @@ def test_failed_region_read_has_no_payload(mock_pci_region_cb):
 
     mock_pci_region_cb.assert_called_once()
     assert len(result) == 0
+
+
+@patch('libvfio_user.pci_region_cb')
+def test_payload_in_two_parts(mock_pci_region_cb):
+    """Tests that the server waits for the rest of a payload that has only
+    partly arrived, as happens when it is larger than the socket buffer."""
+
+    data = b'01234567'
+    received = []
+
+    def region_write(ctx, buf, count, offset, is_write):
+        received.append(c.string_at(buf, count))
+        return count
+    mock_pci_region_cb.side_effect = region_write
+
+    # struct vfio_user_region_access
+    payload = struct.pack("QII", 0, VFU_PCI_DEV_BAR0_REGION_IDX,
+                          len(data)) + data
+    hdr = vfio_user_header(VFIO_USER_REGION_WRITE, size=len(payload))
+
+    client.sock.send(hdr + payload[:-4])
+    timer = threading.Timer(0.2, client.sock.send, args=(payload[-4:],))
+    timer.start()
+    vfu_run_ctx(ctx)
+    timer.join()
+
+    get_reply(client.sock)
+    assert received == [data]
 
 
 @patch('libvfio_user.reset_cb')
