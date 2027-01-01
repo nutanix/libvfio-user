@@ -1353,7 +1353,7 @@ do_reply(vfu_ctx_t *vfu_ctx, vfu_msg_t *msg, int reply_errno)
                 }
                 return ret;
             }
-            errno = ENOTCONN;
+            return ERROR_INT(ENOTCONN);
         }
     }
 
@@ -2652,6 +2652,13 @@ vfu_device_quiesced(vfu_ctx_t *vfu_ctx, int quiesce_errno)
         case VFU_CTX_PENDING_MSG:
             ret = handle_request(vfu_ctx, vfu_ctx->pending.msg);
             free_msg(vfu_ctx, vfu_ctx->pending.msg);
+            /*
+             * As below, a lost connection is not a failure to quiesce: the next
+             * vfu_run_ctx() reports it.
+             */
+            if (ret < 0 && errno == ENOTCONN) {
+                ret = 0;
+            }
             break;
         case VFU_CTX_PENDING_CTX_RESET:
             vfu_reset_ctx_quiesced(vfu_ctx);

@@ -201,6 +201,21 @@ def test_disconnected_socket_quiesce_busy(mock_quiesce):
 
 
 @patch('libvfio_user.reset_cb')
+@patch('libvfio_user.quiesce_cb', return_value=0)
+def test_error_reply_fail(mock_quiesce, mock_reset):
+    """Tests that vfu_run_ctx returns ENOTCONN if the client disconnects before
+    the error reply to a bad request can be sent."""
+
+    hdr = vfio_user_header(VFIO_USER_DEVICE_SET_IRQS, size=0)
+    client.sock.send(hdr)
+    client.sock.close()
+
+    vfu_run_ctx(ctx, errno.ENOTCONN)
+
+    mock_reset.assert_called_once_with(ctx, VFU_RESET_LOST_CONN)
+
+
+@patch('libvfio_user.reset_cb')
 @patch('libvfio_user.quiesce_cb', side_effect=fail_with_errno(errno.EBUSY))
 @patch('libvfio_user.migr_trans_cb')
 def test_reply_fail_quiesce_busy(mock_migr_trans_cb, mock_quiesce,
