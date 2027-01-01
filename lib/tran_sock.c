@@ -140,6 +140,32 @@ tran_sock_send(int sock, uint16_t msg_id, bool is_reply,
                                 ARRAY_SIZE(iovecs), NULL, 0, 0);
 }
 
+/*
+ * Close any file descriptors received with a message that is being discarded.
+ */
+static void
+close_msg_fds(struct msghdr *msg)
+{
+    struct cmsghdr *cmsg;
+
+    for (cmsg = CMSG_FIRSTHDR(msg); cmsg != NULL; cmsg = CMSG_NXTHDR(msg, cmsg)) {
+        size_t nr_fds, i;
+
+        if (cmsg->cmsg_level != SOL_SOCKET || cmsg->cmsg_type != SCM_RIGHTS) {
+            continue;
+        }
+
+        nr_fds = (cmsg->cmsg_len - CMSG_LEN(0)) / sizeof(int);
+
+        for (i = 0; i < nr_fds; i++) {
+            int fd;
+
+            memcpy(&fd, CMSG_DATA(cmsg) + i * sizeof(fd), sizeof(fd));
+            close_safely(&fd);
+        }
+    }
+}
+
 static int
 get_msg(void *data, size_t len, int *fds, size_t *nr_fds, int sock_fd,
         int sock_flags)
@@ -162,10 +188,12 @@ get_msg(void *data, size_t len, int *fds, size_t *nr_fds, int sock_fd,
     } else if (ret == 0) {
         return ERROR_INT(ENOMSG);
     } else if ((size_t)ret < len) {
+        close_msg_fds(&msg);
         return ERROR_INT(ECONNRESET);
     }
 
     if (msg.msg_flags & MSG_CTRUNC || msg.msg_flags & MSG_TRUNC) {
+        close_msg_fds(&msg);
         return ERROR_INT(EFAULT);
     }
 
