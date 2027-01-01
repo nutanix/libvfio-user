@@ -142,6 +142,27 @@ def test_bad_request_closes_fds():
     os.close(fd2)
 
 
+def test_short_header_closes_fds():
+    """Tests that file descriptors that arrive with an incomplete header are
+    closed when the client disconnects."""
+
+    fd1 = eventfd()
+    fd2 = eventfd()
+    nr_open = len(os.listdir("/proc/self/fd"))
+
+    hdr = vfio_user_header(VFIO_USER_DEVICE_SET_IRQS, size=argsz)
+    client.sock.sendmsg([hdr[:-1]], [(socket.SOL_SOCKET, socket.SCM_RIGHTS,
+                        struct.pack("II", fd1, fd2))])
+    client.sock.close()
+    vfu_run_ctx(ctx, errno.ENOTCONN)
+
+    # Both ends of the connection are closed, and nothing else is left open.
+    assert len(os.listdir("/proc/self/fd")) == nr_open - 2
+
+    os.close(fd1)
+    os.close(fd2)
+
+
 @patch('libvfio_user.pci_region_cb', return_value=0)
 def test_failed_region_read_has_no_payload(mock_pci_region_cb):
     """Tests that an error reply does not carry the buffer that the handler
