@@ -212,6 +212,82 @@ def test_vfu_setup_device_nr_irqs_msix():
     vfu_destroy_ctx(ctx)
 
 
+def add_msix_cap(ctx, nr_entries, flags=0):
+    """Adds an MSI-X capability whose table has nr_entries entries."""
+    pos = vfu_pci_add_capability(ctx, pos=0, flags=flags, data=struct.pack(
+            "<ccHII", to_byte(PCI_CAP_ID_MSIX), b'\0', nr_entries - 1, 0, 0))
+    assert pos == PCI_STD_HEADER_SIZEOF
+
+
+@pytest.mark.parametrize("nr_irqs, nr_entries", [(16, 8), (7, 8), (9, 8),
+                                                 (0, 1), (2047, 2048)])
+def test_vfu_realize_ctx_msix_count_mismatch(nr_irqs, nr_entries):
+    """
+    The client reads the number of MSI-X vectors from
+    VFIO_USER_DEVICE_GET_IRQ_INFO and the guest from the MSI-X Table Size, so
+    realization fails if they differ.
+    """
+    ctx = vfu_create_ctx()
+    assert ctx is not None
+
+    assert vfu_pci_init(ctx) == 0
+    assert vfu_setup_device_nr_irqs(ctx, VFU_DEV_MSIX_IRQ, nr_irqs) == 0
+    add_msix_cap(ctx, nr_entries)
+
+    assert vfu_realize_ctx(ctx) == -1
+    assert c.get_errno() == errno.EINVAL
+
+    vfu_destroy_ctx(ctx)
+
+
+@pytest.mark.parametrize("flags", [0, VFU_CAP_FLAG_READONLY])
+@pytest.mark.parametrize("count", [1, 8, 2048])
+def test_vfu_realize_ctx_msix_count_match(count, flags):
+    """
+    Realization succeeds if the MSI-X IRQ count is the MSI-X table size,
+    whichever of the two is set up first.
+    """
+    for irqs_first in (True, False):
+        ctx = vfu_create_ctx()
+        assert ctx is not None
+
+        assert vfu_pci_init(ctx) == 0
+        if irqs_first:
+            assert vfu_setup_device_nr_irqs(ctx, VFU_DEV_MSIX_IRQ, count) == 0
+        add_msix_cap(ctx, count, flags)
+        if not irqs_first:
+            assert vfu_setup_device_nr_irqs(ctx, VFU_DEV_MSIX_IRQ, count) == 0
+
+        assert vfu_realize_ctx(ctx) == 0
+
+        vfu_destroy_ctx(ctx)
+
+
+def test_vfu_realize_ctx_msix_irqs_no_cap():
+    """MSI-X IRQs without an MSI-X capability are still allowed."""
+    ctx = vfu_create_ctx()
+    assert ctx is not None
+
+    assert vfu_setup_device_nr_irqs(ctx, VFU_DEV_MSIX_IRQ, 2048) == 0
+    assert vfu_realize_ctx(ctx) == 0
+
+    vfu_destroy_ctx(ctx)
+
+
+def test_vfu_setup_device_nr_irqs_after_realize():
+    """IRQ counts can't be changed once the context is realized."""
+    ctx = vfu_create_ctx()
+    assert ctx is not None
+
+    assert vfu_realize_ctx(ctx) == 0
+
+    for irq_type in range(VFU_DEV_NUM_IRQS):
+        assert vfu_setup_device_nr_irqs(ctx, irq_type, 1) == -1
+        assert c.get_errno() == errno.EINVAL
+
+    vfu_destroy_ctx(ctx)
+
+
 def test_vfu_realize_ctx_caps():
     ctx = vfu_create_ctx()
     assert ctx is not None
