@@ -144,8 +144,6 @@ static int
 irqs_set_state(vfu_ctx_t *vfu_ctx, struct vfio_irq_set *irq_set, void *data)
 {
     vfu_dev_irq_state_cb_t *cb = NULL;
-    uint32_t irq_action;
-    bool mask = false;
     int ret;
 
     assert(irq_set->index < VFU_DEV_NUM_IRQS);
@@ -157,15 +155,7 @@ irqs_set_state(vfu_ctx_t *vfu_ctx, struct vfio_irq_set *irq_set, void *data)
     assert((irq_set->start + irq_set->count) <=
             vfu_ctx->irq_count[irq_set->index]);
 
-    irq_action = irq_set->flags & VFIO_IRQ_SET_ACTION_TYPE_MASK;
-
-    assert((irq_action & VFIO_IRQ_SET_ACTION_MASK) ||
-           (irq_action & VFIO_IRQ_SET_ACTION_UNMASK));
-
-    mask = (irq_action & VFIO_IRQ_SET_ACTION_MASK) ? true : false;
-
-    ret = cb(vfu_ctx, irq_set->start, irq_set->count, mask, irq_set->flags,
-             data);
+    ret = cb(vfu_ctx, irq_set->start, irq_set->count, irq_set->flags, data);
 
     if (ret < 0) {
         return ERROR_INT(-ret);

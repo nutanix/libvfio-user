@@ -422,7 +422,7 @@ vfio_intx_unmask(struct proxy_data *p)
  */
 static int
 proxy_irq_set_state(vfu_ctx_t *vfu_ctx, enum vfu_irq_type index, uint32_t start,
-                    uint32_t count, bool mask, uint32_t flags, void *data)
+                    uint32_t count, uint32_t flags, void *data)
 {
     struct proxy_data *p = vfu_get_private(vfu_ctx);
     size_t set_sz;
@@ -445,7 +445,7 @@ proxy_irq_set_state(vfu_ctx_t *vfu_ctx, enum vfu_irq_type index, uint32_t start,
         return -EINVAL;
     }
 
-    if (mask) {
+    if (flags & VFIO_IRQ_SET_ACTION_MASK) {
         if (p->active_irq_type == VFU_INVALID_IRQ) {
             vfu_log(vfu_ctx, LOG_ERR,
                     "IRQ type %s cannot be masked because no IRQ type is active",
@@ -549,10 +549,9 @@ out_free:
 #define DEFINE_IRQ_STATE_CB(name, irq_type) \
 static int \
 name##_state_cb(vfu_ctx_t *vfu_ctx, uint32_t start, \
-                uint32_t count, bool mask, uint32_t flags, void *data) \
+                uint32_t count, uint32_t flags, void *data) \
 { \
-    return proxy_irq_set_state(vfu_ctx, irq_type, start, count, mask, flags, \
-                               data); \
+    return proxy_irq_set_state(vfu_ctx, irq_type, start, count, flags, data); \
 }
 
 DEFINE_IRQ_STATE_CB(intx, VFU_INTX_IRQ)
